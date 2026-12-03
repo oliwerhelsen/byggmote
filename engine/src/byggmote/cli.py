@@ -69,14 +69,25 @@ def protocol(a) -> int:
     req = pr.request(d, a.series, a.no)
     if not a.discard and (had := pr.corrections(pr.load(d) or {})):  # before the model has worked a minute for nothing
         raise ArgError(f"the protocol has {had} corrections by a person: --discard writes over them")
+    out = sys.stdout
+
+    def step(name: str):  # with --events, where the model is: `load` until it can start, then `write`
+        if a.events:
+            out.write(json.dumps({"event": "step", "step": name}) + "\n")
+            out.flush()
     try:
         with on_stop(), contextlib.redirect_stdout(sys.stderr):  # model libraries print
+            step("load")
             m = adapter(e)
             m.load()
-            text = m.summarize(req["prompt"], req["schema"])
+            text = m.summarize(req["prompt"], req["schema"], lambda: step("write"))
     except Stopped:
         return 1
-    _print(pr.answer(d, a.series, text, a.no, e["id"], a.discard))
+    done = pr.answer(d, a.series, text, a.no, e["id"], a.discard)
+    if a.events:
+        out.write(json.dumps({"event": "done"} | done, ensure_ascii=False) + "\n")
+    else:
+        _print(done)
     return 0
 
 
@@ -118,7 +129,8 @@ def main(argv=None) -> int:
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("run", help="transcribe a file (JSON lines on stdout)")
     s.add_argument("file")
-    s.add_argument("--area", required=True)
+    s.add_argument("--area")
+    s.add_argument("--into", metavar="DIR", help="transcribe the meeting in DIR again, from FILE (its audio.m4a copied): it keeps its title, time and folder")
     s.add_argument("--lang", choices=["sv", "en"])
     s.add_argument("--title")
     s.add_argument("--track", action="append", metavar="N=skip|split|NAME")
@@ -251,6 +263,7 @@ def main(argv=None) -> int:
     s.add_argument("--prompt", action="store_true", help="only the prompt and the answer's JSON schema, for another model to answer")
     s.add_argument("--answer", action="store_true", help="another model's answer on stdin becomes the protocol")
     s.add_argument("--discard", action="store_true", help="write over a protocol a person has corrected")
+    s.add_argument("--events", action="store_true", help="a JSON line as the model starts and as it writes, then the result as `done`")
     s = sub.add_parser("correct", help="what a person sets right in a meeting's protocol; fields as JSON on stdin (JSON)")
     pp = s.add_subparsers(dest="op", required=True)
     x = pp.add_parser("change", help="set text, kind, heading, role, due, open of point NO; follow, role, due, open of an earlier meeting's")

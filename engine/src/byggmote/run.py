@@ -192,12 +192,24 @@ def run(a) -> int:
     emit = Emitter(out)
     t_run = time.time()
     d, m, step = None, None, "config"
+    was = None  # with --into: the meeting transcribed again, which stays as it was until the new transcript is done
     try:
         cfg = areas.load()
+        if a.into:
+            d = Path(a.into).expanduser()
+            was = meeting.load(d)
+            from .protocol import load as protocol_of
+            if ((protocol_of(d) or {}).get("stommen") or {}).get("confirmed"):
+                raise ArgError("the protocol is justerat in Stommen: the meeting is not transcribed again")
+            a.area = was["area"]
+        if not a.area:
+            raise ArgError("--area or --into")
         area = areas.get(cfg, a.area)
         ps = people.load()
         step = "probe"
         info = probe.probe(Path(a.file), cfg.get("me"))
+        if was:  # its own audio.m4a, which says nothing of when or by whom: the meeting does
+            info = info | {"recorded_at": was["recorded_at"], "title": was["title"]}
         step = "args"
         us = units(info, a.track or [])
         for u in us:
@@ -206,10 +218,11 @@ def run(a) -> int:
                 u["person"], u["label"] = (p["id"], people.label(p)) if p else (None, u["role"])
         lo, hi = speakers_range(a.speakers)
         invited = [attendee(x) for x in a.attendee]
-        lang = a.lang or area.get("lang", "sv")
+        lang = a.lang or (was or {}).get("lang") or area.get("lang", "sv")
         title = " ".join((a.title or info["title"] or "").split()) or meeting.LABELS.get(lang, meeting.LABELS["en"])[0]
         step = "write"
-        d = meeting.free_dir(Path(a.out).expanduser()) if a.out else out_dir(area, info["recorded_at"], title)
+        if not was:
+            d = meeting.free_dir(Path(a.out).expanduser()) if a.out else out_dir(area, info["recorded_at"], title)
         d.mkdir(parents=True, exist_ok=True)
         active = [u for u in us if u["role"] != "skip"]
         split = [u for u in active if u["role"] == "split"]
@@ -226,7 +239,10 @@ def run(a) -> int:
                  {"role": "split", "speakers": {"min": lo, "max": hi}} if u["role"] == "split" else
                  {"role": "person", "person": u["person"]}) for u in us],
              "attendees": invited, "speakers": [], "segments": [], "engine": {"version": __version__, "steps": []}}
-        meeting.save(d, m, transcript=False)
+        if was:
+            m |= {"created_at": was["created_at"], "source": was["source"], "attendees": was.get("attendees", [])}
+        else:
+            meeting.save(d, m, transcript=False)
 
         def timed(name: str, fn, record: str | None = None, **extra):
             """Each step's time goes to meeting.json under `record` or its name, so the app learns how long a run takes (FEATURES.md,
@@ -263,7 +279,9 @@ def run(a) -> int:
                     p = Path(tmp) / f"{u['id']}.wav"
                     media.extract_wav(Path(info["path"]), u["track"], u["channel"], p)
                     wavs[u["id"]] = sf.read(p, dtype="float32")[0]
-                    progress(WAVS * (i + 1) / len(active))
+                    progress((1 if was else WAVS) * (i + 1) / len(active))
+                if was:  # its audio.m4a is the sound read here: encoded again it would only lose a little
+                    return wavs
                 media.extract_mix(Path(info["path"]), mix_tracks(info, us), d / "audio.m4a",
                                   lambda f: progress(WAVS + (1 - WAVS) * f), info["duration"])
                 return wavs
@@ -371,7 +389,7 @@ def run(a) -> int:
             traceback.print_exc(file=sys.stderr)
         msg = stopping or short_error(e)  # a model library can turn Stopped into an error of its own
         try:
-            if m:
+            if m and not was:  # a meeting transcribed again keeps the transcript it had
                 m["status"], m["error"] = "failed", f"{step}: {msg}"
                 meeting.save(d, m, transcript=False)
         except OSError:

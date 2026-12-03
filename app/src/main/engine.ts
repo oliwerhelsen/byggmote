@@ -135,3 +135,33 @@ export function stream(args: string[], on: (e: Record<string, unknown>) => void)
   })
   return { done, stop: () => child.kill() }
 }
+
+/** `byggmote protocol --events`: `load` while the language model starts and `write` while it writes, to `on`. The
+ * engine's own `{"error"}` is the message when it fails. */
+export function protocol(args: string[], on: (step: string) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const { child, last } = start(['protocol', ...args, '--events'])
+    let out = '', done = false
+    child.stdout.setEncoding('utf8').on('data', (d: string) => {
+      out += d
+      // An event is one line; an error is the engine's usual JSON over several, and stays in `out` until the end.
+      for (let i = out.indexOf('\n'); i >= 0 && out.startsWith('{"event"'); i = out.indexOf('\n')) {
+        const e = JSON.parse(out.slice(0, i)) as { event: string; step?: string }
+        out = out.slice(i + 1)
+        if (e.event === 'done') done = true
+        else if (e.step) on(e.step)
+      }
+    })
+    child.on('error', (e) => reject(new EngineError(`the engine did not start: ${e.message}`)))
+    child.on('close', (code) => {
+      if (code === 0 && done) return resolve()
+      let said: unknown
+      try {
+        said = (JSON.parse(out) as { error?: unknown }).error
+      } catch {
+        // not the engine's JSON: its last line on stderr says more
+      }
+      reject(new EngineError(typeof said === 'string' ? said : last() || `the engine stopped (exit ${code})`))
+    })
+  })
+}

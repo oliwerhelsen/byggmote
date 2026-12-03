@@ -10,8 +10,9 @@
   import type { About, Go } from '../lib/view'
 
   // `about`: what the window's toolbar says of the meeting. `state`: what the application menu can do with it now.
-  let { project, dir, problem: handed, connected, go, refresh, about, state: tell }: {
-    project: Project; dir: string; problem: string; connected: boolean; go: Go; refresh: () => Promise<void>
+  // `busy`: the meeting is being worked on as a job (App.svelte), which `watch` shows.
+  let { project, dir, problem: handed, connected, busy, watch, go, refresh, about, state: tell }: {
+    project: Project; dir: string; problem: string; connected: boolean; busy: '' | 'transcript' | 'protocol'; watch: () => void; go: Go; refresh: () => Promise<void>
     about: (a: About) => void
     state: (s: DocState) => void
   } = $props()
@@ -27,9 +28,9 @@
   let player = $state<HTMLAudioElement>()
   let query = $state('')
   let active = $state<number | null>(null) // the transcript line marked
-  let writing = $state(false)
   let stale = $state(false)
-  let asking = $state(false) // whether to write over a person's corrections
+  // A yes asked for first: to write the protocol over a person's corrections, or to transcribe the meeting again.
+  let asking = $state<'' | 'protocol' | 'transcript'>('')
   let present = $state('')
   let attending = $state(false) // the question about someone who was there and said nothing is showing
   let sending = $state<'' | 'ask' | 'busy'>('') // the protocol on its way to Stommen: asked about first, then sent
@@ -129,6 +130,16 @@
   $effect(() => () => {
     if (sound) URL.revokeObjectURL(sound)
   })
+  // A job on the meeting that ends while it is shown: what it wrote is read, sound included, since it may be new.
+  let was = ''
+  $effect(() => {
+    if (was && !busy) {
+      if (sound) URL.revokeObjectURL(sound)
+      sound = ''
+      void load()
+    }
+    was = busy
+  })
 
   const p = $derived(m?.protocol ?? null)
   const series = $derived(project.series.find((s) => s.id === (m?.series ?? p?.series)) ?? project.series[0])
@@ -146,6 +157,7 @@
   const draft = $derived(p?.status === 'draft')
   const confirmed = $derived(m?.stommen?.confirmed ?? null) // justerat in Stommen: final, a change is a new version there
   const free = $derived(Boolean(draft && m?.later === null && !confirmed))
+  const again = $derived(Boolean(m?.audio && (!p || free))) // a protocol that can no longer change keeps its transcript
   const pointable = $derived(p ? p.headings.filter((h) => !h.fill) : [])
   const pointer = $derived(m && active !== null ? (m.lines.find((l) => l.id === active) ?? null) : null)
   const silent = $derived(p ? project.people.filter((x) => !p.attendees.some((a) => a.name === x.name)) : [])
@@ -333,27 +345,29 @@
     attending = false
   }
 
-  async function write(discard = false): Promise<void> {
-    if (!series) return
-    if (m?.corrections && !discard) {
-      asking = true // a model does not write over what a person has set right without a yes
+  /** The protocol written again by the model: a job the window shows the steps of, like a recording's. */
+  function write(discard = false): void {
+    if (!series || !m || busy) return
+    if (m.corrections && !discard) {
+      asking = 'protocol' // a model does not write over what a person has set right without a yes
       return
     }
-    asking = false
-    leave()
-    selected = null
-    writing = true
+    asking = ''
     wrote = ''
-    try {
-      await window.api.writeProtocol(dir, series.id, discard)
-      stale = false
-      await load()
-      if (m?.protocol) tab = 'point'
-    } catch (e) {
-      wrote = failure(e)
-    } finally {
-      writing = false
+    go({ name: 'working', job: { projectId: project.id, seriesId: series.id, file: '', title: m.title, again: { dir, what: 'protocol', discard } } })
+  }
+
+  /** The meeting transcribed again from its own sound, once the right models are there or after something went
+   * wrong, and its protocol written from the new transcript. Always asked first: the names given to speakers go too. */
+  function transcribe(yes = false): void {
+    if (!again || !m || busy) return
+    if (!yes) {
+      asking = 'transcript'
+      return
     }
+    asking = ''
+    wrote = ''
+    go({ name: 'working', job: { projectId: project.id, seriesId: series?.id ?? '', file: '', title: m.title, again: { dir, what: 'transcript', discard: true } } })
   }
 
   /** Names a speaker with a person of the project, or a written name the engine makes a person of. */
@@ -424,6 +438,7 @@
     else if (c === 'back') seek(now - 10)
     else if (c === 'forward') seek(now + 10)
     else if (c === 'rename') renaming = m?.title ?? ''
+    else if (c === 'transcribe') transcribe()
     else if (!p) return
     else if (c === 'saveDocx') void keep('docx')
     else if (c === 'savePdf') void keep('pdf')
@@ -431,7 +446,8 @@
     else if (c === 'copyText') void keep('copy')
     else if (c === 'nextCheck') nextCheck()
     else if (c === 'newPoint') newPoint()
-    else if (c === 'rewrite' && series && free && !writing) void write()
+    else if (c === 'rewrite' && series && free) write()
+
     else if (c === 'send' && sendable && sending === '') {
       show('stommen')
       sending = 'ask'
@@ -499,7 +515,7 @@
   $effect(() => tell({
     protocol: Boolean(p), free, sendable, inspector, point: Boolean(point && free), own: Boolean(point && free && point.since === undefined),
     said: Boolean(point && point.at !== null && sound), sound: Boolean(sound), unnamed: unnamed.length > 0, absent: Boolean(draft && silent.length),
-    sent: Boolean(connected && (standing?.sent_at || confirmed))
+    sent: Boolean(connected && (standing?.sent_at || confirmed)), again: again && !busy
   }))
   $effect(() => () => {
     tell({ ...NO_DOC, inspector })
@@ -647,14 +663,28 @@
     {#if problem}
       <div class="bar bad" role="alert"><Icon name="alert" size={15} /><p class="mono">{problem}</p></div>
     {/if}
-    {#if writing}
-      <div class="bar" role="status"><Icon name="clock" size={15} /><p><strong>Protokollet skrivs.</strong> Det tar ungefär en minut för ett kort möte, längre för ett långt.</p></div>
+    {#if busy}
+      <div class="bar" role="status">
+        <Icon name="clock" size={15} />
+        <p><strong>{busy === 'transcript' ? 'Mötet skrivs ut igen.' : 'Protokollet skrivs.'}</strong> Det som visas här är som det var innan.</p>
+        <button class="btn small" onclick={watch}>Visa förloppet</button>
+      </div>
+    {:else if asking === 'transcript'}
+      <div class="bar warn" role="alert">
+        <Icon name="alert" size={15} />
+        <p>
+          <strong>Mötet skrivs ut igen från ljudet.</strong> Utskriften ersätts och talarna får namn på nytt{series ? ', sedan skrivs protokollet om' : ''}{m.corrections ? ' och rättningarna i det försvinner' : ''}.
+        </p>
+        <button class="btn small" onclick={() => (asking = '')}>Avbryt</button>
+        <button class="btn small primary" onclick={() => transcribe(true)}>Skriv ut igen</button>
+      </div>
     {:else if wrote}
       <div class="bar bad" role="alert">
         <Icon name="alert" size={15} />
         <p><strong>Protokollet gick inte att skriva.</strong> Utskriften finns, så det går att försöka igen. <span class="mono">{wrote}</span></p>
+        {#if series && (!p || free)}<button class="btn small" onclick={() => write()}>Försök igen</button>{/if}
       </div>
-    {:else if asking && m.corrections}
+    {:else if asking === 'protocol' && m.corrections}
       <div class="bar warn" role="alert">
         <Icon name="alert" size={15} />
         <p>
@@ -662,13 +692,13 @@
           {m.corrections === 1 ? 'Den' : 'De'} försvinner om modellen skriver om protokollet.
         </p>
         <button class="btn small" onclick={() => write(true)}>Skriv om ändå</button>
-        <button class="btn small primary" onclick={() => (asking = false)}>{m.corrections === 1 ? 'Behåll rättningen' : 'Behåll rättningarna'}</button>
+        <button class="btn small primary" onclick={() => (asking = '')}>{m.corrections === 1 ? 'Behåll rättningen' : 'Behåll rättningarna'}</button>
       </div>
     {:else if stale && free && !m.corrections}
       <div class="bar" role="status">
         <Icon name="person" size={15} />
         <p><strong>Talarna har fått namn sedan protokollet skrevs.</strong> Närvarande är uppdaterade. Skriv om protokollet om modellen ska läsa utskriften med namnen.</p>
-        <button class="btn small" disabled={writing} onclick={() => write()}>Skriv om protokollet</button>
+        <button class="btn small" onclick={() => write()}>Skriv om protokollet</button>
       </div>
     {/if}
     {#if p && !free}
@@ -720,7 +750,7 @@
                   <h2>Mötet har inget protokoll än</h2>
                   <p class="meta">Utskriften finns till höger. Protokollet skrivs från den, av en språkmodell på den här datorn.</p>
                   {#if series}
-                    <button class="btn primary" disabled={writing} onclick={() => write()}>Skriv protokollet</button>
+                    <button class="btn primary" disabled={Boolean(busy)} onclick={() => write()}>Skriv protokollet</button>
                   {:else}
                     <p class="meta">Projektet behöver en mötesserie först. Den startas från Översikt.</p>
                   {/if}
@@ -850,6 +880,12 @@
                     <p class="found">
                       <span>{some(shown.length, 'En rad', 'rader')} med ”{query.trim()}”</span>
                       <button class="quiet" onclick={() => (query = '')}>Visa alla</button>
+                    </p>
+                  {/if}
+                  {#if again && !query.trim()}
+                    <p class="found">
+                      <span>Blev utskriften fel? Den kan göras om från ljudet.</span>
+                      <button class="quiet" disabled={Boolean(busy)} onclick={() => transcribe()}>Skriv ut igen</button>
                     </p>
                   {/if}
                   <ol class="lines">

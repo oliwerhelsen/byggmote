@@ -5,7 +5,7 @@ import { homedir, totalmem } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell } from 'electron'
 import { RECORD_COMMANDS, type Agenda, type Api, type Done, type Job, type MeetingDetail, type MeetingRow, type ModelEvent, type ModelRow, type NewPoint, type PointFields, type Progress, type Project, type SeriesRef } from '../shared/types'
-import { call, run, stopAll, stream } from './engine'
+import { call, protocol, run, stopAll, stream } from './engine'
 import * as kept from './settings'
 import { toDocx, toPdf, type Sheet } from './export'
 import * as stommen from './stommen'
@@ -147,27 +147,39 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
     },
 
     async process(job: Job): Promise<Done> {
-      if (!recordings.has(job.file)) throw new Error('unknown recording')
+      const again = job.again
+      const mine = again ? known(again.dir) : null
+      if (!again && !recordings.has(job.file)) throw new Error('unknown recording')
       // The Dock's icon and the taskbar's button show that work is going on, also with the window behind another.
       const busy = (on: boolean): void => {
         for (const w of BrowserWindow.getAllWindows()) w.setProgressBar(on ? 2 : -1) // above 1: at work, how far is not said
       }
+      // The language model first starts, which takes a while on its own, then writes: the window shows each.
+      const write = (dir: string): Promise<void> =>
+        protocol([dir, '--series', job.seriesId, ...(again?.discard ? ['--discard'] : [])], (step) => tell({ step: step === 'load' ? 'llm' : 'protocol', state: 'start' }))
       busy(true)
       try {
+        if (mine && again?.what === 'protocol') {
+          await write(mine) // a failure is the job's: the window says so where the job is shown, and it can be tried again
+          return { dir: mine, protocolError: null }
+        }
         // Känn igen röster is the window's setting, and a new knowledge base starts with it off in the engine: the
         // engine is told before each run, or it keeps no voice prints and recognises no one while the box says it does.
         await call(['voices', (await kept.read()).voices ? 'on' : 'off'])
-        const dir = await run([job.file, '--area', job.projectId, '--title', job.title], (e) => {
+        const args = mine ? [join(mine, 'audio.m4a'), '--into', mine] : [job.file, '--area', job.projectId, '--title', job.title]
+        const dir = await run(args, (e) => {
           if (e.event === 'step' && e.step) tell({ step: e.step, state: e.status === 'done' ? 'done' : 'start' })
           if (e.event === 'progress' && e.step) tell({ step: e.step, state: 'progress', fraction: e.fraction })
         })
-        meetings.add(resolve(dir))
-        if (job.file.startsWith(scratch())) await rm(job.file, { force: true }) // the meeting has its own copy now
-        recordings.delete(job.file)
-        if (job.marks) await writeFile(join(dir, 'marks.json'), JSON.stringify(job.marks, null, 1) + '\n', 'utf8')
-        tell({ step: 'protocol', state: 'start' })
+        if (!mine) {
+          meetings.add(resolve(dir))
+          if (job.file.startsWith(scratch())) await rm(job.file, { force: true }) // the meeting has its own copy now
+          recordings.delete(job.file)
+          if (job.marks) await writeFile(join(dir, 'marks.json'), JSON.stringify(job.marks, null, 1) + '\n', 'utf8')
+        }
+        if (!job.seriesId) return { dir, protocolError: null } // no series to number it in: the transcript is what there is
         try {
-          await call(['protocol', dir, '--series', job.seriesId])
+          await write(dir)
           return { dir, protocolError: null }
         } catch (e) {
           return { dir, protocolError: (e as Error).message } // the transcript is there: the protocol can be written again
@@ -177,10 +189,6 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
       } finally {
         busy(false)
       }
-    },
-
-    async writeProtocol(dir, seriesId, discard) {
-      await call(['protocol', known(dir), '--series', seriesId, ...(discard ? ['--discard'] : [])])
     },
 
     // A person from the list by id, or a name as typed: the engine links it to the person with that name, else makes one.

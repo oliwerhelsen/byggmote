@@ -12,7 +12,7 @@
   import Protocol from './views/Protocol.svelte'
   import Onboarding from './views/Onboarding.svelte'
   import Palette, { type Entry } from './lib/Palette.svelte'
-  import Working, { STEPS, type Run } from './views/Working.svelte'
+  import Working, { failedText, stepsOf, type Run } from './views/Working.svelte'
 
   // The select's last option opens a dialog where a project is named and made.
   const NEW = '__new'
@@ -130,20 +130,34 @@
     choose(id)
   }
 
-  // The recordings being written out, in the order they came. One is worked on at a time, and the window is free
-  // meanwhile; one that failed stays in the list, saying so, until the person has seen it.
+  // The recordings being written out, and meetings worked on again (transcribed or their protocol written), in the
+  // order they came. One is worked on at a time, and the window is free meanwhile; one that failed stays in the list,
+  // saying so, until the person has seen it or tried again.
   let runs = $state<Run[]>([])
   let shown = $state(0) // the run the job view shows
   let last = 0
   let working = false
-  const AT: Record<string, number> = { extract: 0, asr: 1, diarize: 2, merge: 3, write: 3, protocol: 4 }
+  const AT: Record<string, number> = { extract: 0, asr: 1, diarize: 2, merge: 3, write: 3, llm: 4, protocol: 5 }
 
   function start(job: Job): void {
-    runs.push({ id: ++last, job, at: 0, fraction: 0, problem: '' })
+    // A meeting already on its way is not worked on twice: its job is shown.
+    const had = job.again && runs.find((r) => r.job.again?.dir === job.again?.dir && !r.problem)
+    if (had) return void ((shown = had.id), (view = { name: 'working', job: had.job }))
+    runs = runs.filter((r) => !(job.again && r.job.again?.dir === job.again.dir)) // one that failed is replaced
+    runs.push({ id: ++last, job, at: stepsOf(job).first, fraction: 0, problem: '', began: 0 })
     shown = last
     view = { name: 'working', job }
     void work()
   }
+
+  function retry(run: Run): void {
+    Object.assign(run, { at: stepsOf(run.job).first, fraction: 0, problem: '', began: 0 })
+    runs = [...runs.filter((r) => r !== run), run] // last in the queue, like a new job
+    void work()
+  }
+
+  /** What the meeting in the window is having done to it, if anything: its protocol view says so. */
+  const busy = (dir: string): '' | 'transcript' | 'protocol' => runs.find((r) => r.job.again?.dir === dir && !r.problem)?.job.again?.what ?? ''
 
   async function work(): Promise<void> {
     if (working) return
@@ -152,6 +166,7 @@
       for (;;) {
         const run = runs.find((r) => !r.problem)
         if (!run) return
+        run.began = Date.now()
         try {
           const done = await window.api.process($state.snapshot(run.job))
           runs = runs.filter((r) => r.id !== run.id)
@@ -189,9 +204,9 @@
   // A meeting recorded in its own window comes here to be written out.
   $effect(() => window.api.onJob(start))
 
-  function dismiss(id: number): void {
-    runs = runs.filter((r) => r.id !== id)
-    view = { name: 'overview' }
+  function dismiss(run: Run): void {
+    runs = runs.filter((r) => r.id !== run.id)
+    view = run.job.again ? { name: 'protocol', dir: run.job.again.dir } : { name: 'overview' }
   }
 
   const go = (to: View): void => {
@@ -234,7 +249,8 @@
     }
     const run = runs.find((r) => r.id === shown)
     if (!run) return []
-    return [run.problem ? `${run.job.title} gick inte att skriva ut` : run === runs.find((r) => !r.problem) ? `${run.job.title} skrivs ut · steg ${run.at + 1} av ${STEPS.length}` : `${run.job.title} väntar på sin tur`]
+    const s = stepsOf(run.job)
+    return [run.problem ? `${run.job.title}: ${failedText(run.job).toLowerCase()}` : run === runs.find((r) => !r.problem) ? `${run.job.title} ${run.job.again?.what === 'protocol' ? 'får sitt protokoll' : 'skrivs ut'} · steg ${run.at - s.first + 1} av ${s.steps.length}` : `${run.job.title} väntar på sin tur`]
   })
   $effect(() => {
     const dir = view.name === 'protocol' ? view.dir : ''
@@ -243,7 +259,7 @@
     document.title = settings?.setUp && project ? `${what} – ${project.name} – Byggmöte` : 'Byggmöte'
   })
 
-  const PROTOCOL: Command[] = ['saveDocx', 'savePdf', 'saveMd', 'copyText', 'find', 'inspector', 'newPoint', 'nextCheck', 'rename', 'rewrite', 'send',
+  const PROTOCOL: Command[] = ['saveDocx', 'savePdf', 'saveMd', 'copyText', 'find', 'inspector', 'newPoint', 'nextCheck', 'rename', 'rewrite', 'transcribe', 'send',
     'editPoint', 'removePoint', 'nameSpeakers', 'attend', 'play', 'listen', 'back', 'forward', 'confirmation']
 
   /** A choice in the application menu, or its shortcut. The menu greys out what cannot run; this refuses it too. */
@@ -310,6 +326,7 @@
       about(k('Visa i Finder', window.api.platform === 'win32' ? 'Visa i Utforskaren' : 'Visa i mappen'), 'reveal', undefined, true, ''),
       about('Byt namn på mötet…', 'rename', undefined, doc.protocol, 'Mötet har inget protokoll'),
       about('Skriv om protokollet…', 'rewrite', undefined, doc.free, fixed),
+      about('Skriv ut mötet igen…', 'transcribe', undefined, doc.again, 'Går inte att skriva ut igen nu'),
       about('Skicka till Stommen…', 'send', k('⌘⏎', 'Ctrl+Enter'), doc.sendable, 'Går inte att skicka nu'),
       about('Se efter om det är justerat', 'confirmation', undefined, doc.sent, 'Inte skickat till Stommen'),
       cmd('Hämta från Stommen', 'sync', k('⇧⌘U', 'F5'), !stommen?.connected && 'Stommen är inte kopplat'),
@@ -423,11 +440,12 @@
             <p class="side-head"><span>Skrivs ut</span></p>
             {#each runs as r (r.id)}
               {@const here = view.name === 'working' && shown === r.id}
+              {@const s = stepsOf(r.job)}
               <button class="meeting" class:current={here} aria-current={here ? 'page' : undefined}
                 onclick={() => { shown = r.id; view = { name: 'working', job: r.job } }}>
                 <span class="l1"><span class="name">{r.job.title}</span></span>
-                <span class="l2">{r.problem ? 'Gick inte att skriva ut' : r === runs.find((x) => !x.problem) ? `${STEPS[r.at]} · steg ${r.at + 1} av ${STEPS.length}` : 'Väntar på sin tur'}</span>
-                {#if !r.problem}<span class="bar"><span style="width: {((r.at + r.fraction) / STEPS.length) * 100}%"></span></span>{/if}
+                <span class="l2">{r.problem ? failedText(r.job) : r === runs.find((x) => !x.problem) ? `${s.steps[r.at - s.first]} · steg ${r.at - s.first + 1} av ${s.steps.length}` : 'Väntar på sin tur'}</span>
+                {#if !r.problem}<span class="bar"><span style="width: {((r.at - s.first + r.fraction) / s.steps.length) * 100}%"></span></span>{/if}
               </button>
             {/each}
           {/if}
@@ -531,10 +549,12 @@
             <Agenda {project} series={view.series} />
           {:else if view.name === 'working'}
             {@const run = runs.find((r) => r.id === shown)}
-            {#if run}<Working {run} {project} waiting={run !== runs.find((r) => !r.problem) && !run.problem} dismiss={() => dismiss(run.id)} />{/if}
+            {#if run}<Working {run} {project} waiting={run !== runs.find((r) => !r.problem) && !run.problem} retry={() => retry(run)} dismiss={() => dismiss(run)} />{/if}
           {:else if view.name === 'protocol'}
             {#key view.dir}
-              <Protocol bind:this={protocol} {project} dir={view.dir} problem={view.problem ?? ''} connected={Boolean(stommen?.connected)} {go} refresh={load}
+              {@const dir = view.dir}
+              <Protocol bind:this={protocol} {project} {dir} problem={view.problem ?? ''} connected={Boolean(stommen?.connected)} busy={busy(dir)}
+                watch={() => { const r = runs.find((x) => x.job.again?.dir === dir && !x.problem); if (r) (shown = r.id), (view = { name: 'working', job: r.job }) }} {go} refresh={load}
                 about={(a) => (meeting = a)} state={(s) => (doc = s)} />
             {/key}
           {/if}

@@ -17,6 +17,7 @@ function can(c: Command): boolean {
   if (c === 'inspector' || c === 'reveal') return state.meeting
   if (c === 'saveDocx' || c === 'savePdf' || c === 'saveMd' || c === 'copyText' || c === 'nextCheck' || c === 'rename') return state.protocol
   if (c === 'newPoint' || c === 'rewrite') return state.free
+  if (c === 'transcribe') return state.again
   if (c === 'send') return state.sendable
   if (c === 'editPoint') return state.point
   if (c === 'removePoint') return state.own
@@ -135,6 +136,7 @@ export function buildMenu(open: () => void = reopen, mainWindows: () => BrowserW
         key('forward', 'Hoppa 10 s framåt', 'Alt+Right', 'Ctrl+Right'),
         line,
         item('rewrite', 'Skriv om protokollet…'),
+        item('transcribe', 'Skriv ut mötet igen…'),
         line,
         item('send', 'Skicka till Stommen…', 'CmdOrCtrl+Enter'),
         item('confirmation', 'Se efter om det är justerat')
