@@ -1,23 +1,53 @@
 <script lang="ts" module>
   import type { Job } from '../../../shared/types'
 
-  // The engine's steps, as a person would name them.
-  export const STEPS = ['Ljudet läses in', 'Talet skrivs ut', 'Talarna skiljs åt', 'Utskriften sparas', 'Protokollet skrivs']
-  /** A recording on its way to a protocol: the step it is at and how far into it, or why it stopped. The window keeps
-   * these (App.svelte), so the work goes on whatever the window shows. */
-  export type Run = { id: number; job: Job; at: number; fraction: number; problem: string }
+  // The engine's steps, as a person would name them. The language model starting takes a while of its own, so it is a step.
+  export const STEPS = ['Ljudet läses in', 'Talet skrivs ut', 'Talarna skiljs åt', 'Utskriften sparas', 'Språkmodellen startar', 'Protokollet skrivs']
+  /** Where a job that only writes the protocol starts in STEPS. */
+  export const PROTOCOL = 4
+  /** A recording on its way to a protocol, or a meeting worked on again: the step it is at and how far into it, or why
+   * it stopped. `began`: when the work started, 0 while it waits. The window keeps these (App.svelte), so the work goes
+   * on whatever the window shows. */
+  export type Run = { id: number; job: Job; at: number; fraction: number; problem: string; began: number }
+  /** The steps the job goes through, and where the first is in STEPS. With no series no protocol is written. */
+  export function stepsOf(job: Job): { first: number; steps: string[] } {
+    const first = job.again?.what === 'protocol' ? PROTOCOL : 0
+    return { first, steps: STEPS.slice(first, job.seriesId ? undefined : PROTOCOL) }
+  }
+  /** What the sidebar and the Mac's badge say of a job that stopped. */
+  export const failedText = (job: Job): string => (job.again?.what === 'protocol' ? 'Protokollet skrevs inte' : 'Gick inte att skriva ut')
 </script>
 
 <script lang="ts">
   import Icon from '../lib/Icon.svelte'
   import { title } from '../lib/tools'
 
-  let { run, project, waiting, dismiss }: { run: Run; project: { name: string }; waiting: boolean; dismiss: () => void } = $props()
+  let { run, project, waiting, retry, dismiss }: { run: Run; project: { name: string }; waiting: boolean; retry: () => void; dismiss: () => void } = $props()
   const mac = window.api.platform === 'darwin'
   const job = $derived(run.job)
   const at = $derived(run.at)
   const fraction = $derived(run.fraction)
   const problem = $derived(run.problem)
+  const what = $derived(job.again?.what ?? 'new')
+  const first = $derived(stepsOf(job).first)
+  const steps = $derived(stepsOf(job).steps)
+
+  // How long it has been at it, a second at a time: a model that writes for minutes is still seen to be working.
+  let now = $state(Date.now())
+  $effect(() => {
+    const t = setInterval(() => (now = Date.now()), 1000)
+    return () => clearInterval(t)
+  })
+  const spent = $derived(run.began ? Math.max(0, Math.floor((now - run.began) / 1000)) : 0)
+  const clock = (s: number): string => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`)
+
+  const doing = $derived(what === 'protocol' ? 'Protokollet skrivs' : what === 'transcript' ? 'Skrivs ut igen' : 'Skrivs ut')
+  const failed = $derived(failedText(job))
+  const heading = $derived(
+    what === 'protocol'
+      ? `Protokollet för ${job.title} ${problem ? 'skrevs inte' : waiting ? 'väntar på sin tur' : 'skrivs'}`
+      : `${job.title} ${problem ? 'skrevs inte ut' : waiting ? 'väntar på sin tur' : what === 'transcript' ? 'skrivs ut igen' : 'skrivs ut'}`
+  )
 </script>
 
 <div class="view">
@@ -25,27 +55,41 @@
     <h1>{job.title}</h1>
     <p>{project.name}</p>
   </div>
-  {#if mac}<span class="badge" use:title>{problem ? 'Gick inte att skriva ut' : waiting ? 'Väntar på sin tur' : 'Skrivs ut'}</span>{/if}
+  {#if mac}<span class="badge" use:title>{problem ? failed : waiting ? 'Väntar på sin tur' : doing}</span>{/if}
 
   <div class="job">
-    <h2>{job.title} {problem ? 'skrevs inte ut' : waiting ? 'väntar på sin tur' : 'skrivs ut'}</h2>
-    <p class="muted">Inspelningen skrivs ut och blir ett protokoll. Allt görs på den här datorn.</p>
+    <h2>{heading}</h2>
+    <p class="muted">
+      {#if what === 'protocol'}Språkmodellen läser utskriften och skriver protokollet. Allt görs på den här datorn.
+      {:else if what === 'transcript'}Mötet skrivs ut igen från sitt eget ljud{job.seriesId ? ', och protokollet skrivs om' : ''}. Allt görs på den här datorn.
+      {:else}Inspelningen skrivs ut och blir ett protokoll. Allt görs på den här datorn.{/if}
+    </p>
 
     {#if problem}
       <div class="note bad" role="alert">
         <Icon name="alert" />
         <div>
-          <p><strong>Det gick inte att skriva ut inspelningen.</strong> Den ligger kvar där den var, så inget är förlorat.</p>
+          {#if what === 'protocol'}
+            <p><strong>Det gick inte att skriva protokollet.</strong> Utskriften finns kvar, så det går att försöka igen.</p>
+          {:else if what === 'transcript'}
+            <p><strong>Det gick inte att skriva ut mötet igen.</strong> Utskriften som fanns ligger kvar, så inget är förlorat.</p>
+          {:else}
+            <p><strong>Det gick inte att skriva ut inspelningen.</strong> Den ligger kvar där den var, så inget är förlorat.</p>
+          {/if}
           <p class="small mono">{problem}</p>
-          <p class="small mono">{job.file}</p>
-          <button class="btn" style="margin-top: 12px" onclick={dismiss}>Till översikten</button>
+          {#if !job.again}<p class="small mono">{job.file}</p>{/if}
+          <div class="actions">
+            <button class="btn primary" onclick={retry}>Försök igen</button>
+            <button class="btn" onclick={dismiss}>{job.again ? 'Till mötet' : 'Till översikten'}</button>
+          </div>
         </div>
       </div>
     {:else if waiting}
-      <div class="note" role="status"><Icon name="clock" /><p><strong>Väntar på sin tur.</strong> Ett annat möte skrivs ut först. Inspelningen är sparad.</p></div>
+      <div class="note" role="status"><Icon name="clock" /><p><strong>Väntar på sin tur.</strong> Ett annat möte arbetas med först. {job.again ? 'Det som finns nu ligger kvar så länge.' : 'Inspelningen är sparad.'}</p></div>
     {:else}
       <ol aria-live="polite">
-        {#each STEPS as step, i}
+        {#each steps as step, n}
+          {@const i = n + first}
           <li class:done={i < at} class:now={i === at}>
             <div class="step">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
@@ -67,7 +111,10 @@
           </li>
         {/each}
       </ol>
-      <p class="small muted foot">Ett möte på en timme tar några minuter. Du kan arbeta vidare i andra möten så länge.</p>
+      <p class="small muted foot">
+        {#if run.began}<span class="spent">Har pågått i {clock(spent)}.</span>{/if}
+        {what === 'protocol' ? 'Protokollet för ett möte på en timme tar några minuter.' : 'Ett möte på en timme tar några minuter.'} Du kan arbeta vidare i andra möten så länge.
+      </p>
     {/if}
   </div>
 </div>
@@ -78,6 +125,7 @@
   h2 { margin-bottom: 6px; font: 600 17px/1.3 var(--font-ui); letter-spacing: 0; }
   .small { font-size: var(--ui-small); }
   .note { margin-top: 20px; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
   ol { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
   li { display: flex; flex-direction: column; gap: 12px; color: var(--ink-500); }
   li.done { color: var(--ink-900); }
@@ -91,4 +139,5 @@
   .bar div.waiting { width: 30% !important; animation: slide 1.4s ease-in-out infinite; }
   @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
   .foot { margin-top: 24px; }
+  .spent { display: block; margin-bottom: 4px; color: var(--ink-700); font-variant-numeric: tabular-nums; }
 </style>

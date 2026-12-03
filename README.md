@@ -7,7 +7,8 @@ goes on to Stommen as proposals.
 **Status:** the engine runs as a CLI, from a recording to a numbered protocol, with either of two local language
 models. Its tests and llama.cpp's server run on Windows and Linux on GitHub; a whole meeting has only been transcribed
 on the Mac. The app is a first version: it shows a project's meetings, the agenda and a protocol with its transcript
-and sound, records a meeting or takes a recording, names the speakers, and lets a person correct the protocol. It
+and sound, records a meeting or takes a recording, names the speakers, and lets a person correct the protocol. A meeting can be transcribed again from its own sound
+(once the right models are installed, or after something went wrong), and writing a protocol shows its steps as it goes. It
 signs in to Stommen as a person, fetches the person's Projekt with their Roller and Kontakter, and sends a protocol
 there when the person asks. When the meeting is opened, and when the person asks, it reads from Stommen whether a sent
 protocol is justerat there, and shows when, how and by whom; a justerat protocol is no longer corrected or sent from

@@ -691,8 +691,11 @@ class MlxLm:
             raise RuntimeError("the answer did not finish")
         return unfence("".join(out))
 
-    def summarize(self, prompt: str, schema: dict | None = None) -> str:
-        """`schema` is not used: mlx-lm cannot hold an answer to one, so the prompt asks for the form and the caller checks it."""
+    def summarize(self, prompt: str, schema: dict | None = None, ready=None) -> str:
+        """`schema` is not used: mlx-lm cannot hold an answer to one, so the prompt asks for the form and the caller checks it.
+        `ready` is called once the model can start on the prompt: here it is, since `load` loaded it."""
+        if ready:
+            ready()
         ids = self._ids(prompt)
         if len(ids) <= self.MAX_IN:
             return self._generate(ids)
@@ -831,10 +834,14 @@ class LlamaServer:
             except subprocess.TimeoutExpired:
                 proc.kill()
 
-    def summarize(self, prompt: str, schema: dict | None = None) -> str:
+    def summarize(self, prompt: str, schema: dict | None = None, ready=None) -> str:
+        """`ready` is called once the server has loaded the model, which is most of the wait before it writes."""
         ctx = self._ctx(len(prompt.encode()) // 2)  # a first guess: two bytes a token is more than Swedish needs
         while True:
             with self._serve(ctx) as ask:
+                if ready:
+                    ready()
+                    ready = None  # a second server for a bigger context is not a second start
                 n = len(ask("/tokenize", {"content": prompt})["tokens"])
                 if n > self.MAX_IN:
                     raise ValueError(TOO_LONG)

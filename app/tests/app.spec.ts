@@ -322,6 +322,24 @@ test('a model does not write over what a person has set right without a yes', as
   await expect(decision).not.toContainText('Kontrollera beloppet')
 })
 
+// No model runs in a test, so the protocol is not written: what is tested is that the window shows where the work is
+// and what went wrong, and that it can be tried again or left with the protocol as it was.
+test('a protocol being written shows its steps, and one that fails can be tried again', async () => {
+  await protocol4()
+  await menu('rewrite')
+  await win.getByRole('button', { name: 'Skriv om ändå' }).click()
+  await expect(win.getByRole('heading', { name: /^Protokollet för .+ (skrivs|skrevs inte)$/, level: 2 })).toBeVisible()
+  await expect(win.getByText('Det gick inte att skriva protokollet.')).toBeVisible({ timeout: 30_000 })
+  const side = win.getByRole('navigation', { name: 'Huvudmeny' })
+  await expect(side.getByText('Protokollet skrevs inte')).toBeVisible()
+  await win.getByRole('button', { name: 'Försök igen' }).click()
+  await expect(win.getByText('Det gick inte att skriva protokollet.')).toBeVisible({ timeout: 30_000 })
+  await win.getByRole('button', { name: 'Till mötet' }).click()
+  await expect(win.getByRole('heading', { name: 'Protokoll, byggmöte 4' })).toBeVisible()
+  await expect(side.getByText('Protokollet skrevs inte')).toHaveCount(0)
+  await expect(row('4.4.1')).not.toContainText('Kontrollera beloppet') // the person's correction is still there
+})
+
 test('someone who was there and said nothing is added, and taken off again', async () => {
   await protocol4()
   await menu('attend')
@@ -391,7 +409,7 @@ test('the application menu is the drawn one, in its order', async () => {
     [amp('Möte', 0), ['Spela in möte…', '---', 'Pausa', 'Avsluta mötet', 'Avbryt inspelningen…', '---', 'Sätt märke', 'Beslut', 'Att göra', 'ÄTA', 'Fråga', 'Nästa rubrik',
       ...(mac ? [] : ['---', 'Visa inspelningsfönstret']), '---', 'Byt namn på mötet…']],
     [amp('Protokoll', 0), ['Ny punkt', 'Ändra punkt', 'Ta bort punkt', '---', 'Nästa att kontrollera', 'Sätt namn på talare…', 'Lägg till som närvarande…', '---',
-      'Spela upp', 'Lyssna från punkten', 'Hoppa 10 s bakåt', 'Hoppa 10 s framåt', '---', 'Skriv om protokollet…', '---', 'Skicka till Stommen…', 'Se efter om det är justerat']],
+      'Spela upp', 'Lyssna från punkten', 'Hoppa 10 s bakåt', 'Hoppa 10 s framåt', '---', 'Skriv om protokollet…', 'Skriv ut mötet igen…', '---', 'Skicka till Stommen…', 'Se efter om det är justerat']],
     ...(mac ? [['Fönster', ['Minimera', 'Zooma', '---', 'Inspelning', '---', 'Lägg alla överst']]] : []),
     [amp('Hjälp', 0), ['Kortkommandon', 'Visa introduktionen', ...(mac ? [] : ['---', 'Om Byggmöte'])]]
   ])

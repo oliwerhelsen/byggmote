@@ -114,10 +114,15 @@ export type Agenda = { series: string; name: string; no: number; headings: (Head
 /** What was pressed while recording, in seconds of recorded sound. */
 export type Marks = { headings: { no: number; at: number }[]; marks: { kind: Kind; at: number }[] }
 
-export type Job = { projectId: string; seriesId: string; file: string; title: string; marks?: Marks }
+/** A meeting that is there already, worked on again: its transcript from its own sound and then its protocol
+ * (`transcript`), or only its protocol. `discard`: the protocol's corrections by a person may go. */
+export type Again = { dir: string; what: 'transcript' | 'protocol'; discard?: boolean }
+/** A recording on its way to a protocol, or with `again` a meeting already there (then `file` is empty). With no
+ * `seriesId` no protocol is written. */
+export type Job = { projectId: string; seriesId: string; file: string; title: string; marks?: Marks; again?: Again }
 export type Done = { dir: string; protocolError: string | null }
 
-/** Where a job is: the engine's own step names while it transcribes, then `protocol`. */
+/** Where a job is: the engine's own step names while it transcribes, then `llm` while the language model starts and `protocol` while it writes. */
 export type Progress = { step: string; state: 'start' | 'progress' | 'done'; fraction?: number }
 
 /** Where the app stands with Stommen. `kept`: the computer can keep the session safely, so it lasts over a restart. */
@@ -146,8 +151,6 @@ export interface Api {
   startSeries(projectId: string, name: string): Promise<SeriesRef>
   pickRecording(): Promise<string | null>
   process(job: Job): Promise<Done>
-  /** `discard`: the protocol has a person's corrections, and they may go. */
-  writeProtocol(dir: string, seriesId: string, discard?: boolean): Promise<void>
   nameSpeaker(dir: string, speaker: string, who: { person: string } | { name: string }): Promise<void>
   /** The meeting's title, as the person words it. */
   setTitle(dir: string, title: string): Promise<void>
@@ -252,16 +255,17 @@ export type RecordCommand = (typeof RECORD_COMMANDS)[number]
 /** What the application menu asks the window to do. Each is also a shortcut (app/src/main/menu.ts). */
 export const COMMANDS = ['settings', 'newProject', 'switchProject', 'addRecording', 'sync', 'overview', 'points', 'agenda', 'record', 'sidebar', 'intro', 'palette', 'shortcuts',
   // about the protocol in the window
-  'saveDocx', 'savePdf', 'saveMd', 'copyText', 'reveal', 'find', 'inspector', 'newPoint', 'nextCheck', 'rename', 'rewrite', 'send',
+  'saveDocx', 'savePdf', 'saveMd', 'copyText', 'reveal', 'find', 'inspector', 'newPoint', 'nextCheck', 'rename', 'rewrite', 'transcribe', 'send',
   'editPoint', 'removePoint', 'nameSpeakers', 'attend', 'play', 'listen', 'back', 'forward', 'confirmation'] as const
 export type Command = (typeof COMMANDS)[number]
 /** What the menu can do with the meeting in the window. `protocol`: it has one; `free`: that can be corrected;
  * `sendable`: it can go to Stommen; `inspector`: the panel beside the page is shown; `point`: a point is chosen and can
  * be changed; `own`: and removed; `said`: and listened to; `sound`: the recording can be played; `unnamed`: a speaker
- * has no name; `absent`: someone can be added as närvarande; `sent`: Stommen can be asked whether it is justerat. */
+ * has no name; `absent`: someone can be added as närvarande; `sent`: Stommen can be asked whether it is justerat;
+ * `again`: the meeting can be transcribed again from its sound. */
 export type DocState = { protocol: boolean; free: boolean; sendable: boolean; inspector: boolean; point: boolean; own: boolean; said: boolean
-  sound: boolean; unnamed: boolean; absent: boolean; sent: boolean }
-export const NO_DOC: DocState = { protocol: false, free: false, sendable: false, inspector: true, point: false, own: false, said: false, sound: false, unnamed: false, absent: false, sent: false }
+  sound: boolean; unnamed: boolean; absent: boolean; sent: boolean; again: boolean }
+export const NO_DOC: DocState = { protocol: false, free: false, sendable: false, inspector: true, point: false, own: false, said: false, sound: false, unnamed: false, absent: false, sent: false, again: false }
 /** `ready`: past the first run. `held`: a recording or a job is in the window. `sidebar`: it is shown. `meeting`: one is
  * open. `typing`: the keys go to a field or a button, or to another window. `view`: the one in the window, when it is
  * one the Visa menu lists. */
@@ -269,4 +273,4 @@ export type MenuState = { ready: boolean; held: boolean; project: boolean; serie
   meeting: boolean; typing: boolean; view: '' | 'overview' | 'points' | 'agenda' } & DocState
 
 export const CHANNELS = ['projects', 'meetings', 'agenda', 'meeting', 'audio', 'startSeries', 'pickRecording', 'process',
-  'writeProtocol', 'nameSpeaker', 'setTitle', 'changePoint', 'addPoint', 'removePoint', 'restorePoint', 'confirmCheck', 'attend', 'stommenState', 'stommenSignIn', 'stommenSync', 'stommenSignOut', 'stommenSend', 'stommenConfirmation', 'projectAdd', 'projectRename', 'projectDelete', 'personAdd', 'personRemove', 'protocolSave', 'protocolCopy', 'recordingStart', 'recordingChunk', 'recordingStop', 'recordingDiscard', 'settings', 'settingsSet', 'setUp', 'models', 'modelsDownload', 'modelsCancel', 'computer', 'folderShow', 'folderChoose', 'menuState', 'recordOpen', 'recordStatus', 'recordDone', 'recordClose', 'recordShow', 'recordCommand', 'recordFit', 'meetingShow', 'settingsOpen', 'changed', 'shortcutListen', 'settingsFit'] as const
+  'nameSpeaker', 'setTitle', 'changePoint', 'addPoint', 'removePoint', 'restorePoint', 'confirmCheck', 'attend', 'stommenState', 'stommenSignIn', 'stommenSync', 'stommenSignOut', 'stommenSend', 'stommenConfirmation', 'projectAdd', 'projectRename', 'projectDelete', 'personAdd', 'personRemove', 'protocolSave', 'protocolCopy', 'recordingStart', 'recordingChunk', 'recordingStop', 'recordingDiscard', 'settings', 'settingsSet', 'setUp', 'models', 'modelsDownload', 'modelsCancel', 'computer', 'folderShow', 'folderChoose', 'menuState', 'recordOpen', 'recordStatus', 'recordDone', 'recordClose', 'recordShow', 'recordCommand', 'recordFit', 'meetingShow', 'settingsOpen', 'changed', 'shortcutListen', 'settingsFit'] as const
