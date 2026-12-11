@@ -247,9 +247,17 @@ def main(argv=None) -> int:
     pp = s.add_subparsers(dest="op", required=True)
     x = pp.add_parser("start", help="a new series in project AREA from {\"name\", \"headings\"} on stdin; without headings, a byggmöte's")
     x.add_argument("area")
-    x = pp.add_parser("heading", help="{\"no\", \"name\", \"hint\"} on stdin renames a heading; without no, a new one goes last")
+    x = pp.add_parser("heading", help="{\"no\", \"name\", \"hint\"} on stdin renames a heading; without no, a new one goes last;"
+                                      " {\"no\", \"aside\"} sets it aside or brings it back")
     x.add_argument("area")
     x.add_argument("series")
+    x = pp.add_parser("plan", help="the coming meeting's own agenda from {\"skip\": [heading], \"items\": [{\"heading\", \"text\"}]} on stdin")
+    x.add_argument("area")
+    x.add_argument("series")
+    x = pp.add_parser("take", help="the meeting in DIR was recorded with the agenda {\"skip\", \"items\"} on stdin: it is the next meeting, written against that agenda")
+    x.add_argument("area")
+    x.add_argument("series")
+    x.add_argument("dir")
     x = pp.add_parser("show", help="the project's series")
     x.add_argument("area")
     s = sub.add_parser("agenda", help="the next meeting's agenda: the headings and the points still open under them (JSON)")
@@ -474,6 +482,10 @@ def main(argv=None) -> int:
                 _print(series.start(a.area, _stdin()))
             elif a.op == "heading":
                 _print(series.heading(a.area, a.series, _stdin()))
+            elif a.op == "plan":
+                _print(series.plan(a.area, a.series, _stdin()))
+            elif a.op == "take":
+                _print(series.take(a.area, a.series, Path(a.dir), _stdin()))
             else:
                 _print(series.load(areas.get_known(areas.load(), a.area)))
         elif a.cmd == "agenda":

@@ -196,9 +196,12 @@ def _dropped(reason: str, text: str, x: dict) -> dict:
     return {"reason": reason, "text": text, "time": _text(x.get("time")) or None, "quote": _text(x.get("quote")) or None}
 
 
-def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict], ps: list[dict], model: str | None = None) -> dict:
-    """The protocol of meeting `no` from the model's `answer` and the points earlier meetings left open (`prior`)."""
-    ls, heads, known, dropped = lines(m), {h["no"]: h for h in s["headings"]}, {key(r): r for r in roles(area)}, []
+def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict], ps: list[dict], model: str | None = None,
+          skip: list[int] = ()) -> dict:
+    """The protocol of meeting `no` from the model's `answer` and the points earlier meetings left open (`prior`),
+    under the headings its agenda took up (`skip`: those it left out)."""
+    on = series.taken(s, list(skip), prior)
+    ls, heads, known, dropped = lines(m), {h["no"]: h for h in on}, {key(r): r for r in roles(area)}, []
     new = []
     for x in answer.get("points") or []:
         text = _text(x.get("text")) if isinstance(x, dict) else ""
@@ -255,7 +258,7 @@ def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict]
                                "follow": text if key(text) != key(p["text"]) else None, "said": line["text"], "at": line["at"],
                                "line": line["id"], "quote": _text(x.get("quote")), "checks": checks + _checks(text, line)})
     return {"schema": SCHEMA, "series": s["id"], "name": s["name"], "no": no, "status": "draft", "model": model,
-            "written_at": meeting.now(), "headings": [dict(h) for h in s["headings"]], "attendees": attendees(m, area, ps),
+            "written_at": meeting.now(), "headings": [{k: v for k, v in h.items() if k != "aside"} for h in on], "attendees": attendees(m, area, ps),
             "points": sorted(carried + new, key=lambda x: (x["heading"], order(x["no"]))), "dropped": dropped}
 
 
@@ -319,7 +322,7 @@ def _marks(d: Path) -> dict:
     return obj if isinstance(obj, dict) else {}
 
 
-def schema(s: dict, area: dict, prior: list[dict]) -> dict:
+def schema(on: list[dict], area: dict, prior: list[dict]) -> dict:
     """The answer's JSON schema, for a model that can be held to one: then a heading, a kind, a Roll and an open point's
     number can only be ones there are. `build` checks the same things for a model that cannot."""
     text, maybe = {"type": "string"}, lambda t: {"anyOf": [t, {"type": "null"}]}
@@ -330,7 +333,7 @@ def schema(s: dict, area: dict, prior: list[dict]) -> dict:
     def item(first: dict) -> dict:
         return {"type": "object", "properties": first | own, "required": [*first, *own], "additionalProperties": False}
 
-    point = item({"heading": {"type": "integer", "enum": [h["no"] for h in s["headings"] if not h.get("fill")]},
+    point = item({"heading": {"type": "integer", "enum": [h["no"] for h in on if not h.get("fill")]},
                   "kind": {"type": "string", "enum": list(KINDS)}})
     carried = {"type": "array", "items": item({"no": {"type": "string", "enum": [p["no"] for p in prior]}})} if prior \
         else {"type": "array", "maxItems": 0}
@@ -343,9 +346,13 @@ def request(d: Path, sid: str, no: int | None = None) -> dict:
     d = Path(d).expanduser()
     m, area, s, n, prior, ps = prepare(d, sid, no)
     day = datetime.fromisoformat(m["recorded_at"])
-    heads = {h["no"]: h for h in s["headings"]}
-    agenda = [f"{h['no']}. {h['name']}" + (" (fylls i av programmet, skriv inga punkter här)" if h.get("fill")
-                                           else f": {h['hint']}" if h.get("hint") else "") for h in s["headings"]]
+    plan = series.kept(d, sid)
+    on, items = series.taken(s, plan["skip"], prior), plan["items"]
+    heads = {h["no"]: h for h in on}
+    agenda = [row for h in on for row in [
+        f"{h['no']}. {h['name']}" + (" (fylls i av programmet, skriv inga punkter här)" if h.get("fill")
+                                     else f": {h['hint']}" if h.get("hint") else ""),
+        *(f"   - Planerad punkt: {x['text']}" for x in items if x["heading"] == h["no"])]]
     still = [f"- {p['no']} (rubrik {p['heading']}, {KINDS[p['kind']]}"
              + (f", ansvarig {p['role']}" if p.get("role") else "") + (f", senast {p['due']}" if p.get("due") else "")
              + f"): {p['text']}" for p in prior]
@@ -362,12 +369,13 @@ def request(d: Path, sid: str, no: int | None = None) -> dict:
     head = "\n".join([
         f"Du skriver protokollet för {s['name'].lower()} {n} i projektet {areas.name(area)}. "
         f"Mötet hölls {WEEKDAYS[day.weekday()]} {day:%Y-%m-%d}.", "",
-        "Dagordningens rubriker:", *agenda, "",
+        "Dagordningens rubriker:" if not items else
+        "Dagordningens rubriker. Det som sägs om en planerad punkt skrivs som en punkt under dess rubrik:", *agenda, "",
         "Roller i projektet: " + (", ".join(roles(area)) or "inga angivna"), "",
         "Närvarande:", *(who or ["- okänt"]), "",
         "Öppna punkter från tidigare möten:", *(still or ["- inga"]), "",
         RULES, "Utskrift:", ""])
-    return {"no": n, "prompt": head + "\n".join(body) + "\n\nSvara nu med JSON-objektet.\n", "schema": schema(s, area, prior)}
+    return {"no": n, "prompt": head + "\n".join(body) + "\n\nSvara nu med JSON-objektet.\n", "schema": schema(on, area, prior)}
 
 
 def read(text: str) -> dict:
@@ -398,7 +406,7 @@ def answer(d: Path, sid: str, text: str, no: int | None = None, model: str | Non
         if not discard and (had := corrections(load(d) or {})):
             raise ArgError(f"the protocol has {had} corrections by a person: --discard writes over them")
         n = series.file(area, sid, d, n)
-        p = build(m, area, s, n, found, prior, ps, model)
+        p = build(m, area, s, n, found, prior, ps, model, series.kept(d, sid)["skip"])
         if was := (load(d) or {}).get("stommen"):  # written again, it is still the protocol Stommen was sent a version of
             p["stommen"] = was
         atomic_write(d / FILE, json.dumps(p, ensure_ascii=False, indent=1) + "\n")
