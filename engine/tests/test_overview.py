@@ -13,6 +13,13 @@ def test_projects_come_with_their_roles_and_series(project):
     assert only["series"] == [{"id": sid, "name": "Byggmöte", "next": 1}]
 
 
+def test_a_persons_email_comes_with_them_once_it_is_known(project):
+    people.set_person("anders-holm", {"email": "anders@bestallaren.se"})
+    by = {p["id"]: p for p in overview.projects()["projects"][0]["people"]}
+    assert by["anders-holm"]["email"] == "anders@bestallaren.se"
+    assert "email" not in by["maria-lindqvist"]
+
+
 def test_a_projects_meetings_say_where_they_stand(project, held):
     aid, sid = project
     first, second = held("Byggmöte 3", SAID), held("Byggmöte 4", [(0, "Talare 1", "Välkomna.")])

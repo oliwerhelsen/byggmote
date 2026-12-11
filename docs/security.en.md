@@ -8,7 +8,8 @@ Written from the code as it is. What the code does not do is not promised here; 
 
 Sound and the whole transcript never leave the computer. Speech recognition, speakers and the protocol are all done
 locally. All that goes to Stommen is the sign-in and, when the person presses Send and approves the list, the
-protocol's points.
+protocol's points. The protocol leaves the computer by mail only through the person's own mail program, when they
+send it from there: Byggmöte opens a ready mail with the PDF and sends nothing itself.
 
 ## What is stored, and where
 
@@ -18,6 +19,7 @@ protocol's points.
 | The Stommen connection | Same folder, `stommen.json` (mode 0600) | Stommen's address, the person's and the organization's name, time of the last fetch, and the session token. The token is encrypted with the operating system's keychain (macOS Keychain, Windows DPAPI, Linux libsecret). Where there is no keychain, or only Linux's fixed-key fallback, no token is saved: it lives until the app quits. The password is never kept. |
 | The knowledge base | `Documents/Byggmöte` (or the folder the person chooses; the pointer is `~/.config/byggmote/byggmote.json`, Linux `$XDG_CONFIG_HOME/byggmote`) | `areas.json` (projects), `people.json` (names, e-mail, links to Stommen), `learning.json`, and a folder per meeting: `meeting.json` (speakers, transcript, and voice prints when Recognise Voices is on), `transcript.txt`, `audio.m4a`, `protocol.json`, `protocol.md`, `marks.json` (what was marked during recording). Not encrypted, protected by the file system's permissions. Can be a shared folder (OneDrive, Teams) if the person chooses so. |
 | A saved Word or PDF file | The path the person chooses in the dialog | The protocol, with the project's logo and header. Written only when the person saves; the app keeps no copy. |
+| A protocol to mail | Temp folder, `byggmote-mail/<id>/Protokoll ….pdf` | The same PDF as Spara som, for the mail program to attach. Left for the mail program to read, and removed by the next mail once it is a day old. |
 | A PDF being made | Temp folder, `byggmote-pdf-*` | The protocol text as HTML, to print it; removed right afterwards. |
 | A recording in progress | Temp folder, `byggmote-recordings/<id>.webm` | Written a second at a time, removed once the meeting has its own copy. |
 | Models | Hugging Face's cache: `~/.cache/huggingface/hub` (or `HF_HOME` / `HF_HUB_CACHE`) | See `NOTICE.md`: five models, 30 MB to 6 GB each, fetched at a fixed commit. |
@@ -32,6 +34,7 @@ protocol's points.
 | Stommen, `POST /api/mobile/v1/projects/<id>/minutes` | Only when the person presses Send and approves the list, and no check is left | Meeting series and meeting (number, date, length), attendees (name, role), headings, the protocol text, and per point: number, heading, kind, text, role, date, open, how many seconds into the recording it was said, **the line said there** and **who said it**, whether the model wrote it, a person changed it or added it, confirmed amounts. |
 | `huggingface.co` (and Hugging Face's own download addresses, which they change as needed) | Only when models are fetched: "Modeller" in first run and Settings, or when a meeting is run and a speech or speaker model is missing. A run never fetches the protocol model. | A request for a fixed commit of a repo, and its files. Nothing about the person or the meeting. Uses the operating system's certificate store, so a company's TLS inspection works. |
 | The system browser | The person clicks an https link in the window | Nothing from the app. |
+| The person's own mail program | Only when the person presses "Skicka per e-post", picks the recipients and opens the mail | A new mail, unsent, with the recipients, the subject, the text and the protocol as a PDF. The mail program shows it; it goes out only if the person presses send there, through their own mail account. Byggmöte has no mail account, password, SMTP or mail service. |
 
 Nothing else goes out from Byggmöte's own code. The window cannot call out (`Content-Security-Policy: connect-src 'self'`), loads no fonts or scripts
 from outside, and the app has no updater, no crash reporting and no analytics (searched in the code). The language
@@ -58,6 +61,9 @@ one known source being switched off and checked, and on this capture of an idle 
 | `ffmpeg`, `ffprobe` | By the engine. An installed app puts its own copy (`resources/engine/bin`) first on the path; a development run uses the computer's | In the installers, pinned builds with a checksum: BtbN (LGPL 2.1) on Windows and Linux, Martin Riedl (GPL 3.0) on the Mac. |
 | `llama-server` (llama.cpp) | By the engine, once per protocol; `BYGGMOTE_LLAMA_SERVER`, the installed app's own (`resources/engine/bin/llama`), else `engine/bin`, else `PATH` | `127.0.0.1`, random port, `--offline --no-webui`. In the Windows and Linux installers, build b12590 with a checksum. The Mac installer has none: the Mac uses `mlx-lm` in Python. |
 | `taskkill` | Windows, to stop the engine | |
+| `osascript` | macOS, on "Skicka per e-post", when Mail or Outlook opens mailto links | Asks Mail or Outlook (Apple Events) to make a new mail with the PDF. The Mac asks the person once whether Byggmöte may steer that program (Integritet och säkerhet, Automatisering); the app has the entitlement `com.apple.security.automation.apple-events` for it. |
+| `powershell.exe` | Windows, on "Skicka per e-post" | Calls Simple MAPI (`MAPISendMailW` in `MAPI32.DLL`), as Windows' own "Send to, Mail recipient" does, so the default mail program shows the mail. The mail goes in an environment variable, not on the command line. |
+| `xdg-email` | Linux, on "Skicka per e-post", when Thunderbird, Evolution or KMail opens mailto links | Opens a new mail with the PDF attached. |
 | `id -F` | macOS, for the person's full name | |
 
 The app asks for the microphone and nothing else a page can ask for. The window runs sandboxed, without Node.

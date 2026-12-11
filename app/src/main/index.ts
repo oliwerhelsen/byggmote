@@ -11,6 +11,8 @@ import { toDocx, toPdf, type Sheet } from './export'
 import * as stommen from './stommen'
 import { buildMenu, setMenuState } from './menu'
 import * as rec from './recording'
+import * as mailer from './mail'
+import { addressLine, attachmentName, isAddress, way, type Mail } from '../shared/mail'
 
 // The tests give the app a folder of its own for what it keeps, so a run never reads or writes the person's.
 if (process.env['BYGGMOTE_USER_DATA']) app.setPath('userData', process.env['BYGGMOTE_USER_DATA'])
@@ -84,6 +86,26 @@ async function sheetFor(meeting: string): Promise<Sheet> {
     // no meeting.json or no project folder: the plain file
   }
   return sheet
+}
+
+/** The protocol on paper, as Spara som gives it: the same file goes into a mail. */
+async function pdfOf(meeting: string): Promise<Buffer> {
+  return toPdf(await readFile(join(meeting, 'protocol.md'), 'utf8'), await sheetFor(meeting))
+}
+
+/** The PDF's name in a mail, from the meeting's Projekt, series and number as the engine has them. */
+async function attachmentOf(meeting: string): Promise<string> {
+  const m = await call<MeetingDetail>(['meeting', meeting])
+  const project = (await call<{ projects: Project[] }>(['projects'])).projects.find((p) => p.id === m.project)
+  return m.protocol ? attachmentName(project?.name ?? '', m.protocol.name, m.protocol.no) : `${basename(meeting)}.pdf`
+}
+
+/** A mail from the window, taken apart again: addresses only, the subject on one line, the text as text. */
+function checked(given: Mail): Mail {
+  const to = (Array.isArray(given?.to) ? given.to : []).map((a) => String(a).trim())
+  const bad = to.find((a) => !isAddress(a))
+  if (bad !== undefined) throw new Error(`${bad} är ingen e-postadress`)
+  return { to, subject: String(given?.subject ?? '').replace(/[\r\n]+/g, ' ').trim(), body: String(given?.body ?? '') }
 }
 
 /** A project of this computer's own. One of Stommen's is Stommen's to name, remove and staff: the window hides those
@@ -264,15 +286,47 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
       if (got.canceled || !got.filePath) return false
       const file = join(d, 'protocol.md')
       if (ext === 'md') await copyFile(file, got.filePath)
-      else {
-        const md = await readFile(file, 'utf8')
-        const sheet = await sheetFor(d)
-        await writeFile(got.filePath, ext === 'docx' ? await toDocx(md, sheet) : await toPdf(md, sheet))
-      }
+      else if (ext === 'pdf') await writeFile(got.filePath, await pdfOf(d))
+      else await writeFile(got.filePath, await toDocx(await readFile(file, 'utf8'), await sheetFor(d)))
       return true
     },
     async protocolCopy(dir) {
       clipboard.writeText(await readFile(join(known(dir), 'protocol.md'), 'utf8'))
+    },
+
+    async mailOpen(dir, given) {
+      const d = known(dir)
+      const mail = checked(given)
+      const program = process.env['BYGGMOTE_MAIL_PROGRAM'] ?? app.getApplicationNameForProtocol('mailto:')
+      const w = way(program, process.platform)
+      const out = process.env['BYGGMOTE_MAIL_OUT'] // the tests: the mail into a folder, not into a mail program
+      if (!out && (w === 'none' || w === 'webmail' || w === 'unknown')) return { opened: false, program: program.trim(), why: w }
+      const name = await attachmentOf(d)
+      const file = join(await mailer.place(join(app.getPath('temp'), 'byggmote-mail'), randomUUID()), name)
+      await writeFile(file, await pdfOf(d))
+      return out ? mailer.write(out, mail, file, name) : mailer.open(mail, file, name, program)
+    },
+    async mailSave(dir, given) {
+      const d = known(dir)
+      const mail = checked(given)
+      const win = BrowserWindow.getFocusedWindow()
+      const options: Electron.SaveDialogOptions = { title: 'Spara protokollet som PDF', defaultPath: await attachmentOf(d), filters: [{ name: 'PDF', extensions: ['pdf'] }] }
+      const got = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+      if (got.canceled || !got.filePath) return false
+      await writeFile(got.filePath, await pdfOf(d))
+      if (mail.to.length) await clipboard.writeText(addressLine(mail.to))
+      return true
+    },
+    async personEmail(id, personId, email) {
+      const p = await own(id) // in a Projekt of Stommen's the address is its Kontakt's, kept there
+      const who = personKey(personId)
+      if (!p.people.some((x) => x.id === who)) throw new Error('unknown person')
+      const address = String(email ?? '').trim()
+      if (!isAddress(address)) throw new Error(`${address || 'Adressen'} är ingen e-postadress`)
+      await call(['people', 'set', who], { email: address })
+    },
+    async clipboardWrite(text) {
+      await clipboard.writeText(String(text ?? ''))
     },
 
     // A recording goes to disk a second at a time, so a crash an hour in loses a second, not the hour.

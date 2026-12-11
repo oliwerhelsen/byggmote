@@ -5,6 +5,7 @@
   import Icon from '../lib/Icon.svelte'
   import PointInspector, { type Fresh } from '../lib/PointInspector.svelte'
   import Speakers from '../lib/Speakers.svelte'
+  import MailDialog from '../lib/MailDialog.svelte'
   import { clock, day, failure, KINDS, minutes, overdue } from '../lib/format'
   import { status, tools } from '../lib/tools'
   import type { About, Go } from '../lib/view'
@@ -47,6 +48,7 @@
   let text = $state('') // what that field holds
   let fresh = $state<Fresh | null>(null) // the point being written
   let speakers = $state<{ show: () => void }>()
+  let mailer = $state<{ show: () => Promise<void> }>()
   let now = $state(0) // where the recording is, in seconds
   let playing = $state(false)
   let heard = $state(0) // the sound's own length, once it is known
@@ -444,6 +446,7 @@
     else if (c === 'savePdf') void keep('pdf')
     else if (c === 'saveMd') void keep('md')
     else if (c === 'copyText') void keep('copy')
+    else if (c === 'mail') void mailer?.show()
     else if (c === 'nextCheck') nextCheck()
     else if (c === 'newPoint') newPoint()
     else if (c === 'rewrite' && series && free) write()
@@ -644,6 +647,10 @@
           </ul>
         {/if}
       </div>
+      <button class="tb" aria-label="Skicka per e-post" title="Skicka per e-post" disabled={!p} onclick={() => act('mail')}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5" /><path d="m2 4.5 6 4.5 6-4.5" /></svg>
+        <span class="lbl">Skicka per e-post</span>
+      </button>
       <button class="btn primary send" disabled={!sendable || sending !== ''} onclick={() => act('send')}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2 7 9M14 2l-4.5 12L7 9 2 6.5z" /></svg>
         <span>Skicka till Stommen</span>
@@ -1022,6 +1029,7 @@
     {/if}
 
     <Speakers bind:this={speakers} {project} {unnamed} lines={m.lines} speakers={m.speakers} {listen} {name} />
+    <MailDialog bind:this={mailer} {project} {dir} meeting={m} {refresh} />
   {/if}
 </div>
 

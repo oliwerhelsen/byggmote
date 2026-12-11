@@ -1,7 +1,9 @@
 // What the engine's read commands give (engine/src/byggmote/overview.py, series.py, protocol.py) and what the
 // window may ask the main process for. One file, so the two sides cannot drift apart.
+import type { Mail, MailOpened } from './mail'
 
-export type Person = { id: string; name: string; role?: string }
+/** `email`: the person's address when it is known (from Stommen's Kontakt, or typed in here), to mail the protocol to. */
+export type Person = { id: string; name: string; role?: string; email?: string }
 export type SeriesRef = { id: string; name: string; next: number }
 /** `roles`: the Roller a point can be given, a vacant one too. `stommen`: the Projekt's id there, when it is Stommen's. */
 export type Project = { id: string; name: string; stommen: string | null; roles: string[]; people: Person[]; series: SeriesRef[] }
@@ -183,6 +185,15 @@ export interface Api {
   /** The meeting's protocol as a Word, PDF or Markdown file the person chooses where to keep; false when they cancelled. */
   protocolSave(dir: string, format: 'docx' | 'pdf' | 'md'): Promise<boolean>
   protocolCopy(dir: string): Promise<void>
+  /** The protocol as a ready mail in the person's own mail program, its PDF attached (app/src/main/mail.ts). Byggmöte
+   * sends nothing: when the program cannot be handed such a mail, it says why and the window offers the fallback. */
+  mailOpen(dir: string, mail: Mail): Promise<MailOpened>
+  /** The fallback: the PDF saved where the person says, and the addresses on the clipboard. False when they cancelled. */
+  mailSave(dir: string, mail: Mail): Promise<boolean>
+  /** An address typed in for a person of a project of this computer's own, kept on the person and offered next time. */
+  personEmail(projectId: string, personId: string, email: string): Promise<void>
+  /** Text the person asked to copy (the fallback's subject, text or addresses). */
+  clipboardWrite(text: string): Promise<void>
   recordingStart(): Promise<string>
   recordingChunk(id: string, bytes: Uint8Array): Promise<void>
   recordingStop(id: string): Promise<string>
@@ -255,6 +266,7 @@ export type RecordCommand = (typeof RECORD_COMMANDS)[number]
 /** What the application menu asks the window to do. Each is also a shortcut (app/src/main/menu.ts). */
 export const COMMANDS = ['settings', 'newProject', 'switchProject', 'addRecording', 'sync', 'overview', 'points', 'agenda', 'record', 'sidebar', 'intro', 'palette', 'shortcuts',
   // about the protocol in the window
+  'mail',
   'saveDocx', 'savePdf', 'saveMd', 'copyText', 'reveal', 'find', 'inspector', 'newPoint', 'nextCheck', 'rename', 'rewrite', 'transcribe', 'send',
   'editPoint', 'removePoint', 'nameSpeakers', 'attend', 'play', 'listen', 'back', 'forward', 'confirmation'] as const
 export type Command = (typeof COMMANDS)[number]
@@ -274,3 +286,5 @@ export type MenuState = { ready: boolean; held: boolean; project: boolean; serie
 
 export const CHANNELS = ['projects', 'meetings', 'agenda', 'meeting', 'audio', 'startSeries', 'pickRecording', 'process',
   'nameSpeaker', 'setTitle', 'changePoint', 'addPoint', 'removePoint', 'restorePoint', 'confirmCheck', 'attend', 'stommenState', 'stommenSignIn', 'stommenSync', 'stommenSignOut', 'stommenSend', 'stommenConfirmation', 'projectAdd', 'projectRename', 'projectDelete', 'personAdd', 'personRemove', 'protocolSave', 'protocolCopy', 'recordingStart', 'recordingChunk', 'recordingStop', 'recordingDiscard', 'settings', 'settingsSet', 'setUp', 'models', 'modelsDownload', 'modelsCancel', 'computer', 'folderShow', 'folderChoose', 'menuState', 'recordOpen', 'recordStatus', 'recordDone', 'recordClose', 'recordShow', 'recordCommand', 'recordFit', 'meetingShow', 'settingsOpen', 'changed', 'shortcutListen', 'settingsFit'] as const
+/** The calls of mailing a protocol (app/src/main/mail.ts), beside the others. */
+export const MAIL_CHANNELS = ['mailOpen', 'mailSave', 'personEmail', 'clipboardWrite'] as const

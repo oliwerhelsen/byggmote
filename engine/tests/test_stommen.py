@@ -38,7 +38,8 @@ def test_a_projekt_comes_with_its_roller_and_the_kontakter_who_hold_them(config)
 
     (shown,) = overview.projects()["projects"]
     assert (shown["stommen"], shown["roles"][-1]) == (PROJECT["id"], "Konstruktör")
-    assert shown["people"][0] == {"id": "maria-lindqvist", "name": "Maria Lindqvist", "role": "Projektledare, BAS-P"}
+    assert shown["people"][0] == {"id": "maria-lindqvist", "name": "Maria Lindqvist", "role": "Projektledare, BAS-P",
+                                  "email": "maria@norrstaden.example"}  # the Kontakt's address, to mail the protocol to
 
 
 def test_stommen_wins_when_it_is_asked_again(config):

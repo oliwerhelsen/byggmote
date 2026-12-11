@@ -401,7 +401,7 @@ test('the application menu is the drawn one, in its order', async () => {
   const amp = (label: string, at: number): string => (mac ? label : `${label.slice(0, at)}&${label.slice(at)}`)
   expect(built).toEqual([
     ...(mac ? [['Byggmöte', ['Om Byggmöte', '---', 'Inställningar…', '---', 'Tjänster', '---', 'Göm Byggmöte', 'Göm övriga', 'Visa alla', '---', 'Avsluta Byggmöte']]] : []),
-    [amp('Arkiv', 0), ['Nytt projekt…', 'Byt projekt…', 'Lägg till en inspelning…', '---', ['Spara som', ['Word…', 'PDF…', 'Markdown…']], 'Kopiera texten', reveal, '---',
+    [amp('Arkiv', 0), ['Nytt projekt…', 'Byt projekt…', 'Lägg till en inspelning…', '---', ['Spara som', ['Word…', 'PDF…', 'Markdown…']], 'Kopiera texten', 'Skicka per e-post…', reveal, '---',
       'Hämta från Stommen', '---', ...(mac ? [] : ['Inställningar…', '---']), 'Stäng fönstret', ...(mac ? [] : ['Avsluta'])]],
     [amp('Redigera', 0), ['Ångra', 'Gör om', '---', 'Klipp ut', 'Kopiera', 'Klistra in', 'Markera allt', '---', 'Sök i utskriften']],
     [amp('Visa', 0), ['Översikt', 'Öppna punkter', 'Dagordning', '---', 'Dölj sidopanelen', 'Visa utskriften', '---', 'Kommandopalett…', '---', mac ? 'Starta helskärmsläge' : 'Helskärm',
