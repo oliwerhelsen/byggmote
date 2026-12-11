@@ -2,7 +2,7 @@
 // No Electron and no Word: the .docx is read back as the zip it is, and the PDF's page as the HTML it is printed from.
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { blocks, imageSize, toDocx, toHtml } from '../src/main/export'
+import { blocks, imageSize, justering, toDocx, toHtml } from '../src/main/export'
 
 const md = `# Protokoll, byggmöte 5
 
@@ -73,6 +73,12 @@ test('closing lines (consent, justering) come after the last point in both files
   expect(body.at(-1)).toBe(closing[0])
   expect(body.slice(0, -1)).toEqual(blocks(md).map((b) => plain(b.text)))
   expect(toHtml(md, { closing }).trimEnd().endsWith(`<p class="closing">${closing[0]}</p>`)).toBe(true)
+})
+
+test('a justerat protocol ends with who justerade it, when and how', () => {
+  expect(justering({ on: '2026-11-12', method: 'next_meeting', by: 'Anders Holm' })).toBe('Protokollet justerades 2026-11-12 på nästa byggmöte av Anders Holm.')
+  expect(justering({ on: '2026-11-12', method: 'signed', by: 'Anders Holm' })).toBe('Protokollet justerades 2026-11-12 med underskrift av Anders Holm.')
+  expect(justering(null)).toBeNull()
 })
 
 test('a logo size is read from the file', () => {

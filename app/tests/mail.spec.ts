@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { addresses, attachmentName, body, recipients, subject, typed, way } from '../src/shared/mail'
+import { mapiClient } from '../src/main/mail'
 import type { Project } from '../src/shared/types'
 
 const project: Project = {
@@ -37,7 +38,7 @@ test('the people at the meeting come first, ticked when their address is known; 
 test('the subject names the Projekt, the meeting number and the day; the text can be signed', () => {
   expect(subject('Kv. Eken kontorshus', 'Byggmöte', 4, '2026-11-05')).toBe('Protokoll Byggmöte 4, Kv. Eken kontorshus, 2026-11-05')
   expect(body('Byggmöte', 4, '2026-11-05', 'Maria Lindqvist')).toBe(
-    'Hej,\n\nHär kommer protokollet från byggmöte 4 den 2026-11-05, bifogat som PDF. Hör av dig om något inte stämmer.\n\nVänliga hälsningar\nMaria Lindqvist')
+    'Hej,\n\nHär kommer protokollet från Byggmöte 4 den 2026-11-05, bifogat som PDF. Hör av dig om något inte stämmer.\n\nVänliga hälsningar\nMaria Lindqvist')
   expect(attachmentName('Kv. Eken: hus/2', 'Byggmöte', 4)).toBe('Protokoll Byggmöte 4 Kv. Eken- hus-2.pdf')
 })
 
@@ -51,6 +52,10 @@ test('each system has its way to the mail program, and a browser or an unknown p
   expect(way('Microsoft Edge', 'win32')).toBe('webmail')
   expect(way('Spark', 'darwin')).toBe('unknown')
   expect(way('', 'win32')).toBe('none')
+  // On Windows the program is the MAPI client, the person's own before the computer's, however reg names (Default)
+  expect(mapiClient('\r\nHKEY_CURRENT_USER\\Software\\Clients\\Mail\r\n    (Standard)    REG_SZ    Microsoft Outlook\r\n', 'x REG_SZ    Mozilla Thunderbird')).toBe('Microsoft Outlook')
+  expect(mapiClient('', '    (Default)    REG_SZ    Mozilla Thunderbird\r\n')).toBe('Mozilla Thunderbird')
+  expect(mapiClient('', '')).toBe('')
 })
 
 const here = join(__dirname, '..')
@@ -93,6 +98,10 @@ test.describe('in the app', () => {
     await expect(d.getByRole('button', { name: 'Öppna i e-postprogrammet' })).toBeDisabled()
     await expect(d.getByLabel('Ämne')).toHaveValue('Protokoll Byggmöte 4, Kv. Eken kontorshus, 2026-11-05')
 
+    // a person's address that is not one is said, as in Fler adresser, and the person is not left out unsaid
+    await d.getByLabel('E-postadress till Jonas Bergström').fill('jonas@bergstrom')
+    await expect(d.getByRole('alert')).toContainText('jonas@bergstrom är ingen e-postadress')
+    await expect(d.getByLabel('E-postadress till Jonas Bergström')).toHaveAttribute('aria-invalid', 'true')
     await d.getByLabel('E-postadress till Jonas Bergström').fill('jonas@bergstrom.se')
     await expect(d.getByLabel('Skicka till Jonas Bergström')).toBeChecked()
     await d.getByLabel('Fler adresser').fill('inte-en-adress')
@@ -111,9 +120,17 @@ test.describe('in the app', () => {
 
     // next time Jonas's address is there and ticked; the one typed into Fler adresser is not kept
     await win.getByRole('button', { name: 'Skicka per e-post' }).click()
-    await expect(d.getByText('jonas@bergstrom.se')).toBeVisible()
+    await expect(d.getByLabel('E-postadress till Jonas Bergström')).toHaveValue('jonas@bergstrom.se')
     await expect(d.getByLabel('Skicka till Jonas Bergström')).toBeChecked()
     await expect(d.getByLabel('Fler adresser')).toHaveValue('')
+    // a kept address with a typo is set right in the sheet, and kept so
+    await d.getByLabel('E-postadress till Jonas Bergström').fill('jonas@bergstrombygg.se')
+    await d.getByRole('button', { name: 'Öppna i e-postprogrammet' }).click()
+    await expect(d.getByRole('status')).toContainText('Mejlet är öppet i test')
+    expect(JSON.parse(readFileSync(join(out, 'mail.json'), 'utf8')).to).toEqual(['jonas@bergstrombygg.se'])
+    await d.getByRole('button', { name: 'Klar' }).click()
+    await win.getByRole('button', { name: 'Skicka per e-post' }).click()
+    await expect(d.getByLabel('E-postadress till Jonas Bergström')).toHaveValue('jonas@bergstrombygg.se')
     await d.getByRole('button', { name: 'Avbryt' }).click()
   })
 
@@ -130,7 +147,7 @@ test.describe('in the app', () => {
     await d.getByRole('button', { name: 'Öppna i e-postprogrammet' }).click()
     await expect(d.getByRole('alert')).toContainText('E-post öppnas i Google Chrome, på webben.')
     await expect(d.getByRole('button', { name: 'Spara PDF och kopiera adresserna' })).toBeVisible()
-    await expect(d).toContainText('jonas@bergstrom.se')
+    await expect(d).toContainText('jonas@bergstrombygg.se')
     await d.getByRole('button', { name: 'Kopiera' }).nth(1).click()
     expect(await app.evaluate(() => (globalThis as { copied?: string }).copied)).toBe('Protokoll Byggmöte 4, Kv. Eken kontorshus, 2026-11-05')
     expect(existsSync(join(out, 'mail.json'))).toBe(false) // nothing was handed on

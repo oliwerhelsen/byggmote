@@ -4,10 +4,10 @@ import { appendFile, copyFile, mkdir, readFile, rm, statfs, writeFile } from 'no
 import { homedir, totalmem } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell } from 'electron'
-import { RECORD_COMMANDS, type Agenda, type Api, type Done, type Job, type MeetingDetail, type MeetingRow, type ModelEvent, type ModelRow, type NewPoint, type PointFields, type Progress, type Project, type SeriesRef } from '../shared/types'
+import { RECORD_COMMANDS, type Agenda, type Confirmation, type Api, type Done, type Job, type MeetingDetail, type MeetingRow, type ModelEvent, type ModelRow, type NewPoint, type PointFields, type Progress, type Project, type SeriesRef } from '../shared/types'
 import { call, protocol, run, stopAll, stream } from './engine'
 import * as kept from './settings'
-import { toDocx, toPdf, type Sheet } from './export'
+import { justering, toDocx, toPdf, type Sheet } from './export'
 import * as stommen from './stommen'
 import { buildMenu, setMenuState } from './menu'
 import * as rec from './recording'
@@ -59,11 +59,13 @@ const words = (s: unknown, what: string): string => {
   return t
 }
 
-/** The lines after a protocol's last heading in Word and PDF. The consent line (stommen#268, #271) and the justering
- * line (stommen#272) are not kept anywhere yet: when they are, return them here, and both files carry them. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-async function closingLines(_meeting: string): Promise<string[]> {
-  return []
+/** The lines after a protocol's last heading in Word and PDF, and so in the PDF a mail carries. The justering line
+ * (stommen#272) once Stommen says the protocol is justerat, as kept in protocol.json. The consent line (stommen#268,
+ * #271) is not kept anywhere yet: when it is, it goes here too. */
+async function closingLines(meeting: string): Promise<string[]> {
+  const p = await readFile(join(meeting, 'protocol.json'), 'utf8').then((t) => JSON.parse(t) as { stommen?: { confirmed?: Confirmation | null } }, () => null)
+  const line = justering(p?.stommen?.confirmed)
+  return line ? [line] : []
 }
 
 /** A project's own look for its protocols, if it has one: `mallar/<project>/header.txt` (one line) and `logo.png` or
@@ -297,12 +299,13 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
     async mailOpen(dir, given) {
       const d = known(dir)
       const mail = checked(given)
-      const program = process.env['BYGGMOTE_MAIL_PROGRAM'] ?? app.getApplicationNameForProtocol('mailto:')
+      // Simple MAPI opens Windows' MAPI client, whatever opens mailto links; elsewhere the mailto program is the one.
+      const program = process.env['BYGGMOTE_MAIL_PROGRAM'] ?? (process.platform === 'win32' ? await mailer.mapiProgram() : app.getApplicationNameForProtocol('mailto:'))
       const w = way(program, process.platform)
       const out = process.env['BYGGMOTE_MAIL_OUT'] // the tests: the mail into a folder, not into a mail program
       if (!out && (w === 'none' || w === 'webmail' || w === 'unknown')) return { opened: false, program: program.trim(), why: w }
       const name = await attachmentOf(d)
-      const file = join(await mailer.place(join(app.getPath('temp'), 'byggmote-mail'), randomUUID()), name)
+      const file = join(await mailer.place(app.getPath('temp')), name)
       await writeFile(file, await pdfOf(d))
       return out ? mailer.write(out, mail, file, name) : mailer.open(mail, file, name, program)
     },

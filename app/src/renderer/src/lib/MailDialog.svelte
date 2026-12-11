@@ -13,7 +13,7 @@
 
   let dialog = $state<HTMLDialogElement>()
   let rows = $state<Recipient[]>([])
-  let given = $state<Record<string, string>>({}) // an address typed in for a person who had none
+  let given = $state<Record<string, string>>({}) // an address typed in for a person, or theirs changed
   let extra = $state('')
   let title = $state('')
   let text = $state('')
@@ -46,10 +46,11 @@
 
   const there = $derived(rows.filter((r) => r.attended))
   const others = $derived(rows.filter((r) => !r.attended))
-  /** A row's address: its own, or the one typed for it. */
-  const address = (r: Recipient): string => r.email || (given[r.id] ?? '').trim()
+  /** A row's address: the one typed for it, else its own. */
+  const address = (r: Recipient): string => (given[r.id] ?? r.email).trim()
   const mail = $derived<Mail>({ to: addresses(rows.map((r) => ({ ...r, email: address(r) })), extra), subject: title, body: text })
-  const wrong = $derived([...typed(extra).bad, ...rows.filter((r) => r.ticked && !r.email && given[r.id]?.trim() && !isAddress(given[r.id])).map((r) => given[r.id].trim())])
+  // An address typed for a person that is not one is shown, as one in Fler adresser is: the person is not left out unsaid.
+  const wrong = $derived([...rows.filter((r) => given[r.id]?.trim() && !isAddress(given[r.id])).map((r) => given[r.id].trim()), ...typed(extra).bad])
   const ready = $derived(mail.to.length > 0 && !wrong.length && title.trim().length > 0 && phase !== 'busy')
 
   function type(r: Recipient, value: string): void {
@@ -64,7 +65,7 @@
     problem = ''
     try {
       // In a project of this computer's own an address typed in is kept on the person, and offered next time.
-      const keep = stommen ? [] : rows.filter((r) => r.ticked && !r.email && isAddress(given[r.id] ?? ''))
+      const keep = stommen ? [] : rows.filter((r) => r.ticked && given[r.id] !== undefined && isAddress(given[r.id]) && given[r.id].trim() !== r.email)
       for (const r of keep) await window.api.personEmail(project.id, r.id, given[r.id].trim())
       if (keep.length) void refresh()
       answer = await window.api.mailOpen(dir, $state.snapshot(mail))
@@ -104,14 +105,25 @@
 
 <dialog bind:this={dialog} aria-labelledby="mail-title" onclose={() => (phase = 'form')}>
   <h2 id="mail-title">Skicka protokollet per e-post</h2>
-  {#if phase === 'opened' && answer}
+  {#if phase === 'opened' && answer?.opened && answer.unsure}
+    <div class="note warn" role="status">
+      <Icon name="alert" size={15} />
+      <p>{answer.program} har inte svarat än. Mejlet med protokollet bör vara öppet där. Syns det inte, spara protokollet som PDF i stället.</p>
+    </div>
+    <div class="foot">
+      <button class="btn" onclick={() => (phase = 'fallback')}>Spara PDF i stället</button>
+      <button class="btn primary" onclick={() => dialog?.close()}>Klar</button>
+    </div>
+  {:else if phase === 'opened' && answer}
     <div class="note" role="status"><Icon name="check" size={15} /><p>Mejlet är öppet i {answer.program}, med protokollet bifogat som PDF. Läs det och skicka det därifrån.</p></div>
     <div class="foot"><button class="btn primary" onclick={() => dialog?.close()}>Klar</button></div>
   {:else if phase === 'fallback' && answer}
-    <div class="note warn" role="alert">
-      <Icon name="alert" size={15} />
-      <p>{why(answer)}{#if !answer.opened && answer.detail}<span class="mono detail">{answer.detail}</span>{/if}</p>
-    </div>
+    {#if !answer.opened}
+      <div class="note warn" role="alert">
+        <Icon name="alert" size={15} />
+        <p>{why(answer)}{#if answer.detail}<span class="mono detail">{answer.detail}</span>{/if}</p>
+      </div>
+    {/if}
     <p class="lead">Spara protokollet som PDF i stället. Adresserna kopieras samtidigt, så skapar du ett nytt mejl, klistrar in dem och bifogar filen.</p>
     {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
     <dl class="copy">
@@ -141,12 +153,8 @@
               <input type="checkbox" bind:checked={r.ticked} disabled={!isAddress(address(r))} aria-label="Skicka till {r.name}" />
               <span class="name">{r.name}{#if r.role}<span class="role">{r.role}</span>{/if}</span>
             </label>
-            {#if r.email}
-              <span class="address">{r.email}</span>
-            {:else}
-              <input class="field address" type="email" placeholder="Skriv e-postadress" aria-label="E-postadress till {r.name}" autocomplete="off"
-                value={given[r.id] ?? ''} oninput={(e) => type(r, e.currentTarget.value)} />
-            {/if}
+            <input class="field address" type="email" placeholder="Skriv e-postadress" aria-label="E-postadress till {r.name}" autocomplete="off"
+              aria-invalid={Boolean(given[r.id]?.trim()) && !isAddress(given[r.id])} value={given[r.id] ?? r.email} oninput={(e) => type(r, e.currentTarget.value)} />
           </li>
         {/snippet}
         {#if there.length}
@@ -159,8 +167,8 @@
         {/if}
         <p class="hint">
           {stommen
-            ? 'Adresserna kommer från Projektets Kontakter i Stommen. En adress du skriver in här gäller bara det här mejlet.'
-            : 'En adress du skriver in sparas på personen i projektet och finns med nästa gång.'}
+            ? 'Adresserna kommer från Projektets Kontakter i Stommen. En adress du skriver in eller ändrar här gäller bara det här mejlet.'
+            : 'En adress du skriver in eller ändrar sparas på personen i projektet och finns med nästa gång.'}
         </p>
       </fieldset>
       <label class="label" for="mail-extra">Fler adresser</label>
@@ -195,7 +203,7 @@
   .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .role { margin-left: 6px; font-size: var(--ui-small); color: var(--ink-500); }
-  span.address { font-size: var(--ui-small); color: var(--ink-700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  input.address[aria-invalid='true'] { border-color: var(--bad); }
   input.address { width: 100%; }
   .hint { margin-top: 4px; font-size: var(--ui-small); color: var(--ink-500); }
   .wide { width: 100%; }

@@ -182,9 +182,9 @@ is printed by the app's own hidden window, so it is the same on Windows, Linux a
 
 A Projekt can give the file its look: put `header.txt` (one line) and `logo.png`, `logo.jpg` or `logo.jpeg` in
 `mallar/<project id>/` in the folder where Byggmöte keeps its projects (Inställningar shows it). The header and logo
-go at the top of the Word file's every page and of the PDF's first. Without them the file is plain. The consent line and
-the justering line are not kept anywhere yet: `closingLines` in `app/src/main/index.ts` is where they go, and both files
-then end with them.
+go at the top of the Word file's every page and of the PDF's first. Without them the file is plain. A protocol Stommen
+says is justerat ends with the justering line (who, when and how, as kept in `protocol.json`). The consent line is
+not kept anywhere yet: `closingLines` in `app/src/main/index.ts` is where it goes, and both files then end with it.
 
 Teams meeting notes (and Copilot's recap) summarise a call for the people in it. A Byggmöte protocol is numbered by
 heading, gives each point a Roll and a date, carries open points over from the earlier meeting, and every point points
@@ -202,7 +202,8 @@ short text can be changed. Then the mail opens in the mail program, with the sam
 person reads it and presses send there. Byggmöte keeps no mail account and sends nothing itself
 (`app/src/main/mail.ts`).
 
-A `mailto:` link cannot carry a file, so each system has its way, chosen by the program that opens mailto links:
+A `mailto:` link cannot carry a file, so each system has its way, chosen by the program that opens mailto links (on
+Windows by the MAPI client, `Software\Clients\Mail`, which is what Simple MAPI opens):
 
 | Computer | Mail program | How | Tried |
 | --- | --- | --- | --- |
@@ -214,8 +215,11 @@ A `mailto:` link cannot carry a file, so each system has its way, chosen by the 
 Anything else (a browser for webmail, the new Outlook on Windows if Simple MAPI does not reach it, a program the app
 does not know, none at all) gets the fallback in the sheet, with why: the PDF saved where the person says, the
 addresses copied, and the subject and text to copy. The Mac asks once whether Byggmöte may steer Mail or Outlook; a
-no also gets the fallback, with where to change it. `tests/mail.spec.ts` covers picking the recipients, the mail that
-is built and the fallback (`BYGGMOTE_MAIL_OUT` puts the mail in a folder instead of a mail program).
+no also gets the fallback, with where to change it. On Windows a MAPI call that has not answered after 20 seconds
+(it waits while the mail is shown) is said as that, with the fallback beside it. `tests/mail.spec.ts` covers picking
+the recipients, the mail that is built and the fallback: `BYGGMOTE_MAIL_OUT=<folder>` puts the mail there as
+`mail.json` with its PDF instead of in a mail program, and `BYGGMOTE_MAIL_PROGRAM=<name>` stands in for the
+computer's mail program (`Google Chrome` gives the webmail fallback).
 
 ### Stommen
 

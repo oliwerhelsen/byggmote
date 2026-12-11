@@ -2,20 +2,22 @@
 // account and sends nothing: the program shows the mail, and the person reads it and presses send. A mailto: link
 // cannot carry a file, so each system has its own way, and one that has none gets the fallback in the window.
 import { spawn } from 'node:child_process'
-import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { way, type Mail, type MailOpened, type Way } from '../shared/mail'
 
 // The values go to osascript as arguments, never into the script's text, so nothing in a subject or a name is read as
-// AppleScript. Mail: the outgoing message, its recipients and the file; Outlook (the new one too) the same.
+// AppleScript. The PDF's path is the first: it starts with a slash, so osascript cannot take what follows (a subject
+// that starts with "-") for an option. Mail: the outgoing message, its recipients and the file; Outlook (the new one
+// too) the same.
 const APPLE_MAIL = `on run argv
   tell application "Mail"
-    set m to make new outgoing message with properties {subject:(item 1 of argv), content:(item 2 of argv) & return & return, visible:true}
+    set m to make new outgoing message with properties {subject:(item 2 of argv), content:(item 3 of argv) & return & return, visible:true}
     tell m
       repeat with i from 4 to count of argv
         make new to recipient at end of to recipients with properties {address:(item i of argv)}
       end repeat
-      make new attachment with properties {file name:((POSIX file (item 3 of argv)) as alias)} at after the last paragraph
+      make new attachment with properties {file name:((POSIX file (item 1 of argv)) as alias)} at after the last paragraph
     end tell
     activate
   end tell
@@ -23,20 +25,24 @@ end run`
 
 const OUTLOOK_MAC = `on run argv
   tell application "Microsoft Outlook"
-    set m to make new outgoing message with properties {subject:(item 1 of argv), plain text content:(item 2 of argv)}
+    set m to make new outgoing message with properties {subject:(item 2 of argv), plain text content:(item 3 of argv)}
     repeat with i from 4 to count of argv
       make new to recipient at m with properties {email address:{address:(item i of argv)}}
     end repeat
-    make new attachment at m with properties {file:(POSIX file (item 3 of argv))}
+    make new attachment at m with properties {file:(POSIX file (item 1 of argv))}
     open m
     activate
   end tell
 end run`
 
-// Simple MAPI, which Windows' own "Skicka till, E-postmottagare" uses: classic Outlook, Thunderbird and others answer
-// it. The mail comes in BYGGMOTE_MAIL as JSON, not in the command. MAPI_DIALOG shows the mail and waits for the person;
-// the exit code is MAPI's answer (0 sent, 1 the person closed it, more a failure).
+// Simple MAPI, which Windows' own "Skicka till, E-postmottagare" uses: the registered MAPI client (classic Outlook,
+// Thunderbird and others) answers it. The mail comes in BYGGMOTE_MAIL as JSON, not in the command. MAPI_DIALOG shows
+// the mail and waits for the person; the exit code is MAPI's own answer (0 sent, 1 the person closed it, 2 to 26 a
+// failure). Anything else that goes wrong (Add-Type refused under Constrained Language Mode, no MAPISendMailW in
+// MAPI32.DLL, the JSON) exits with SCRIPT_FAILED, a code MAPI never gives, so it is not read as an answer.
+const SCRIPT_FAILED = 90
 const MAPI = `$ErrorActionPreference = 'Stop'
+trap { [Console]::Error.WriteLine($_); exit ${SCRIPT_FAILED} }
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -74,10 +80,34 @@ const SHOWN_AFTER = 20_000
 
 type Run = { code: number | null; stderr: string; running: boolean }
 
+/** Windows' MAPI client: the default of Software\Clients\Mail, the person's own before the computer's, as `reg query
+ * <key> /ve` prints it. That program, not the one for mailto links, is what Simple MAPI opens. Empty with none. */
+export function mapiClient(...outputs: string[]): string {
+  for (const out of outputs) {
+    const hit = /REG_(?:EXPAND_)?SZ[ \t]+(.+?)\s*$/m.exec(out)
+    if (hit?.[1].trim()) return hit[1].trim()
+  }
+  return ''
+}
+
+/** The name of the program Simple MAPI opens on this Windows computer. */
+export async function mapiProgram(): Promise<string> {
+  const ask = (root: string): Promise<string> =>
+    new Promise((done) => {
+      const child = spawn('reg', ['query', `${root}\\Software\\Clients\\Mail`, '/ve'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+      let out = ''
+      child.stdout.on('data', (b: Buffer) => (out += b.toString()))
+      child.on('error', () => done(''))
+      child.on('close', () => done(out))
+    })
+  return mapiClient(await ask('HKCU'), await ask('HKLM'))
+}
+
 /** A program run with its arguments, resolved when it ends or, with `patience`, when it is still running after that long. */
 function run(file: string, args: string[], env?: NodeJS.ProcessEnv, patience?: number): Promise<Run> {
   return new Promise((done) => {
-    const child = spawn(file, args, { env: env ?? process.env, windowsHide: true })
+    // No stdin: Windows PowerShell 5.1 can wait for its end before it runs -Command.
+    const child = spawn(file, args, { env: env ?? process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     let stderr = ''
     child.stderr.on('data', (b: Buffer) => (stderr += b.toString()))
     child.on('error', (e) => done({ code: -1, stderr: e.message, running: false }))
@@ -93,33 +123,36 @@ export async function open(mail: Mail, pdf: string, attachment: string, name: st
   const program = name.trim()
   if (w === 'none' || w === 'webmail' || w === 'unknown') return { opened: false, program, why: w }
   if (w === 'apple-mail' || w === 'outlook-mac') {
-    const r = await run('osascript', ['-e', w === 'apple-mail' ? APPLE_MAIL : OUTLOOK_MAC, mail.subject, mail.body, pdf, ...mail.to])
+    const r = await run('osascript', ['-e', w === 'apple-mail' ? APPLE_MAIL : OUTLOOK_MAC, pdf, mail.subject, mail.body, ...mail.to])
     if (r.code === 0) return { opened: true, program }
     // -1743: the person said no, or was never asked, to Byggmöte steering the mail program (Integritet och säkerhet, Automatisering).
     return { opened: false, program, why: /-1743/.test(r.stderr) ? 'refused' : 'failed', detail: r.stderr.trim() }
   }
   if (w === 'mapi') {
     const env = { ...process.env, BYGGMOTE_MAIL: JSON.stringify({ ...mail, path: pdf, name: attachment }) }
-    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', MAPI], env, SHOWN_AFTER)
-    if (r.running || r.code === 0 || r.code === 1) return { opened: true, program }
+    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', MAPI], env, SHOWN_AFTER)
+    if (r.code === 0 || r.code === 1) return { opened: true, program }
+    // Still running: MAPI shows the mail and waits for the person, or hangs. The window says it cannot tell, and offers the fallback.
+    if (r.running) return { opened: true, program, unsure: true }
     return { opened: false, program, why: 'failed', detail: `MAPI ${r.code}${r.stderr ? `: ${r.stderr.trim()}` : ''}` }
   }
   const r = await run('xdg-email', ['--utf8', '--subject', mail.subject, '--body', mail.body, '--attach', pdf, ...mail.to])
   return r.code === 0 ? { opened: true, program } : { opened: false, program, why: 'failed', detail: r.stderr.trim() }
 }
 
-/** A folder for the PDF the mail program attaches. It stays until a later mail: the program may read the file after
- * it has shown the mail. Folders older than a day go then. */
-export async function place(root: string, id: string): Promise<string> {
+/** A folder of its own (mkdtemp: a new name, only this user can read it) for the PDF the mail program attaches. It
+ * stays until a later mail: the program may read the file after it has shown the mail. Folders of earlier mails
+ * older than a day go then. */
+export async function place(temp: string): Promise<string> {
   const now = Date.now()
-  for (const old of await readdir(root).catch(() => [] as string[])) {
-    const at = (await stat(join(root, old)).catch(() => null))?.mtimeMs ?? now
-    if (now - at > 86_400_000) await rm(join(root, old), { recursive: true, force: true })
+  for (const old of (await readdir(temp).catch(() => [] as string[])).filter((n) => n.startsWith(PREFIX))) {
+    const at = (await stat(join(temp, old)).catch(() => null))?.mtimeMs ?? now
+    if (now - at > 86_400_000) await rm(join(temp, old), { recursive: true, force: true })
   }
-  const dir = join(root, id)
-  await mkdir(dir, { recursive: true })
-  return dir
+  return mkdtemp(join(temp, PREFIX))
 }
+
+const PREFIX = 'byggmote-mail-'
 
 /** For the tests (BYGGMOTE_MAIL_OUT): the mail as JSON and its PDF in a folder, in place of a mail program. */
 export async function write(out: string, mail: Mail, pdf: string, attachment: string): Promise<MailOpened> {

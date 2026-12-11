@@ -51,7 +51,7 @@ mac:
   category: public.app-category.productivity
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
-  entitlementsInherit: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
   extendInfo:
     # Not CFBundleName: Electron finds its helper apps by it ("<CFBundleName> Helper.app"), and with an ö the app stops
     # at start (Unable to find helper app). So the menu bar of the installed app says Byggmote.

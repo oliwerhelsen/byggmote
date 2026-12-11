@@ -10,11 +10,12 @@ export type Recipient = { id: string; name: string; role?: string; email: string
 /** What the window asks the main process to open: the addresses, the subject and the text. The PDF is made there. */
 export type Mail = { to: string[]; subject: string; body: string }
 
-/** How the mail opened. `opened`: the mail program shows the mail. Else why not, for the person and the fallback:
+/** How the mail opened. `opened`: the mail program shows the mail; `unsure`, it was asked and has not answered yet
+ * (Simple MAPI waits for the person, or hangs), so the window offers the fallback too. Else why not, for the person and the fallback:
  * `none`, no mail program is chosen on the computer; `webmail`, the one chosen is a browser; `unknown`, Byggmöte cannot
  * hand it a mail with an attachment; `refused`, the Mac does not let Byggmöte steer it; `failed`, it was tried and did
  * not open. `program`: the name the computer gives it. */
-export type MailOpened = { opened: true; program: string } | { opened: false; program: string; why: 'none' | 'webmail' | 'unknown' | 'refused' | 'failed'; detail?: string }
+export type MailOpened = { opened: true; program: string; unsure?: boolean } | { opened: false; program: string; why: 'none' | 'webmail' | 'unknown' | 'refused' | 'failed'; detail?: string }
 
 /** The way to a mail program: AppleScript to Mail or to Outlook on the Mac, Simple MAPI on Windows (Outlook, Thunderbird
  * and others that register for it), `xdg-email` on Linux to the programs it can attach a file in. */
@@ -22,7 +23,8 @@ export type Way = 'apple-mail' | 'outlook-mac' | 'mapi' | 'xdg' | 'webmail' | 'n
 
 const BROWSER = /chrome|chromium|edge|firefox|safari|brave|opera|vivaldi|\barc\b|gmail|webmail/i
 
-/** Which way to the computer's mail program, from the name it gives the program that opens mailto links. */
+/** Which way to the computer's mail program, from its name: on Windows the MAPI client (Software\Clients\Mail), which
+ * is what Simple MAPI opens, elsewhere the program that opens mailto links. */
 export function way(program: string, platform: string): Way {
   const name = program.trim()
   if (!name) return 'none'
@@ -74,7 +76,7 @@ export function subject(project: string, series: string, no: number, day: string
 
 /** The text the mail starts with. The person can change it before the mail opens, and again in the mail program. */
 export function body(series: string, no: number, day: string, sender: string): string {
-  const said = `Hej,\n\nHär kommer protokollet från ${series.toLowerCase()} ${no}${day ? ` den ${day}` : ''}, bifogat som PDF. Hör av dig om något inte stämmer.`
+  const said = `Hej,\n\nHär kommer protokollet från ${series} ${no}${day ? ` den ${day}` : ''}, bifogat som PDF. Hör av dig om något inte stämmer.`
   return sender.trim() ? `${said}\n\nVänliga hälsningar\n${sender.trim()}` : said
 }
 
