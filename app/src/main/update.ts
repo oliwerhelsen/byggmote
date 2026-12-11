@@ -53,7 +53,7 @@ export function watch(on: boolean, heard: () => void): void {
   timer = setInterval(() => void once(), DAY)
 }
 
-/** The page of the release that was found, in the system browser. Only one GitHub gave, under the repo's releases. */
+/** The page of the release that was found, in the system browser. Only the release's own page, as GitHub gave it. */
 export async function open(): Promise<void> {
-  if (found?.url.startsWith(RELEASES)) await shell.openExternal(found.url)
+  if (found && found.url === `${RELEASES}tag/v${found.version}`) await shell.openExternal(found.url)
 }

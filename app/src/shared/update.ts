@@ -23,7 +23,7 @@ export function higher(a: string, b: string): boolean {
 
 /**
  * The highest version among GitHub's answer: published, not a prerelease, tagged `vX.Y.Z` (so a model release such as
- * `models-pyannote-community-1` is never one), with its page under RELEASES. Null when there is none, or the answer
+ * `models-pyannote-community-1` is never one), with its page exactly RELEASES/tag/<its tag>. Null when there is none, or the answer
  * is not a list.
  */
 export function highest(answer: unknown): Release | null {
@@ -33,7 +33,7 @@ export function highest(answer: unknown): Release | null {
     if (!r || typeof r !== 'object' || r.draft !== false || r.prerelease !== false) continue
     const tag = typeof r.tag_name === 'string' ? TAG.exec(r.tag_name) : null
     const url = typeof r.html_url === 'string' ? r.html_url : ''
-    if (!tag || !url.startsWith(RELEASES)) continue
+    if (!tag || url !== `${RELEASES}tag/${r.tag_name}`) continue
     const version = tag.slice(1).map(Number).join('.')
     if (!best || higher(version, best.version)) best = { version, url }
   }

@@ -50,7 +50,7 @@
     return () => { for (const e of on) window.removeEventListener(e, see) }
   })
   void window.api.settings().then((s) => (settings = s))
-  // A newer version, as the main process found it (app/src/main/update.ts). Not while a meeting is being recorded.
+  // A newer version, as the main process found it (app/src/main/update.ts). Not while a meeting is being recorded or saved.
   let update = $state<UpdateState | null>(null)
   void window.api.updateState().then((u) => (update = u)).catch(() => {})
   $effect(() => window.api.onUpdate((u) => (update = u)))
@@ -60,7 +60,7 @@
   // The meeting being recorded in its own window, as that window says it stands. One at a time.
   let live = $state<RecordStatus | null>(null)
   $effect(() => window.api.onRecording((r) => (live = r)))
-  const news = $derived(update?.newer && !update.dismissed && !(live?.phase === 'recording' || live?.phase === 'paused') ? update.newer : null)
+  const news = $derived(update?.newer && !update.dismissed && !(live && live.phase !== 'idle') ? update.newer : null)
 
   async function load(): Promise<void> {
     try {

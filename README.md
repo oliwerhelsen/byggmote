@@ -228,7 +228,7 @@ computer's mail program (`Google Chrome` gives the webmail fallback).
 At start and then once a day the main process reads `https://api.github.com/repos/oliwerhelsen/byggmote/releases`
 through Electron's `net` (`src/main/update.ts`), keeps the published, non-prerelease `vX.Y.Z` tags, and compares the
 highest with the installed version. A newer one is a quiet line in the Mac's sidebar, over its foot, or in Windows'
-status bar, never while a meeting is being recorded: Hämta opens the release's page, Inte nu keeps that version in
+status bar, never while a meeting is recorded or saved: Hämta opens the release's page, Inte nu keeps that version in
 `settings.json` and hides the line until a higher one comes. Om Byggmöte names it too. Inställningar, Allmänt, "Leta
 efter nya versioner" turns it off, and then nothing is asked. A dev run (version 0.1.0) never looks. `tests/update.spec.ts`
 never reaches GitHub: `BYGGMOTE_UPDATE_URL=<address>` points at a local answer and `BYGGMOTE_VERSION=<x.y.z>` names the

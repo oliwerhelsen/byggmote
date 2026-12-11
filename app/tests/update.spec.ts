@@ -27,7 +27,9 @@ test('only a published vX.Y.Z release is a version, and the highest is taken', (
     release('v0.2.0', { prerelease: true }),
     release('v0.3.0', { draft: true }),
     release('v1.0.0-rc1'),
-    release('v0.4.0', { html_url: 'https://example.com/v0.4.0' }) // a page elsewhere is never opened
+    release('v0.4.0', { html_url: 'https://example.com/v0.4.0' }), // a page elsewhere is never opened
+    release('v0.5.0', { html_url: 'https://github.com/oliwerhelsen/byggmote/releases/download/v0.5.0/x.exe' }), // nor one not its own tag page
+    release('v0.6.0', { html_url: 'https://github.com/oliwerhelsen/byggmote/releases/tag/v0.1.7' })
   ]
   expect(highest(answer)).toEqual({ version: '0.1.10', url: page('0.1.10') })
   expect(newer(answer, '0.1.6')).toEqual({ version: '0.1.10', url: page('0.1.10') })
@@ -100,6 +102,19 @@ test('a newer version is told, opens its page, and Inte nu hides it until a high
     answer = { status: 200, body: [release('v0.1.8'), release('v0.1.7')] }
     await lookAgain(win)
     await expect(win.getByRole('status').filter({ hasText: 'Byggmöte 0.1.8 finns.' })).toBeVisible()
+
+    // While a meeting is recorded, paused or saved the notice waits: the main window hears the phase as the recording
+    // window tells it, here told straight to the main window without a real recording.
+    const phase = (p: string | null): Promise<void> => app.evaluate(({ BrowserWindow }, p) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('recording', p && { title: 'Byggmöte 5', phase: p, seconds: 61, heading: null, next: null })
+    }, p)
+    for (const p of ['recording', 'paused', 'saving']) {
+      await phase(p)
+      await expect(win.getByText('Byggmöte 0.1.8 finns.')).toBeHidden()
+    }
+    await phase('idle')
+    await expect(win.getByText('Byggmöte 0.1.8 finns.')).toBeVisible()
+    await phase(null)
   } finally {
     await done()
   }
