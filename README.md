@@ -254,15 +254,22 @@ touching `~/Documents/Byggmöte`.
 
 The agenda is the projektledare's, for the series and for the next meeting alone (the Dagordning view does the same):
 
+    # rename heading 4; without "no" a new heading goes last
     echo '{"no": 4, "name": "Ekonomi och ÄTA", "hint": "Betalningsplan"}' | byggmote series heading kv-eken-kontorshus byggmote
-    echo '{"name": "Samordning installationer"}' | byggmote series heading kv-eken-kontorshus byggmote     goes last
-    echo '{"no": 9, "aside": true}' | byggmote series heading kv-eken-kontorshus byggmote     false brings it back
+    # set heading 9 aside; "aside": false brings it back
+    echo '{"no": 9, "aside": true}' | byggmote series heading kv-eken-kontorshus byggmote
+    # the coming meeting leaves heading 7 out and has an item planned under heading 3
     echo '{"skip": [7], "items": [{"heading": 3, "text": "Leverans av fönster"}]}' | byggmote series plan kv-eken-kontorshus byggmote
+    # a meeting recorded with that agenda: it is the next meeting, and keeps the agenda in its folder (agenda.json)
+    echo '{"skip": [7], "items": [{"heading": 3, "text": "Leverans av fönster"}]}' | byggmote series take kv-eken-kontorshus byggmote "<meeting folder>"
 
 A heading set aside keeps its number and is left out of the agendas, recordings and protocols to come. The plan is
-the next meeting's only: a heading it leaves out gets no points, and a planned item is in the agenda the model is given,
-so what is said about it becomes a point under its heading with its number. A heading with an open point is neither
-set aside nor left out. A protocol already written keeps the headings it was written with.
+the coming meeting's only. The app hands the agenda its recording window showed to `series take` when it writes the
+recording out, and the protocol is written against that: a heading it left out gets no points, and a planned item is
+in the agenda the model is given, so what is said about it becomes a point under its heading with its number. A
+meeting recorded without the agenda, or added from a file, is written against the series' headings. A heading with an
+open point is neither set aside nor left out, and one with a planned item is not set aside. A protocol already written
+keeps the headings it was written with.
 
 ### What the engine decides, not the model
 

@@ -278,9 +278,11 @@
               <div class="act"><button class="btn" disabled={busy} onclick={() => aside(h.no, false)}>Ta tillbaka</button></div>
             {:else}
               <p class="muted small">En rubrik som projektet inte använder läggs åt sidan. Den behåller sitt nummer och kan tas tillbaka.</p>
-              <div class="act"><button class="btn" disabled={busy || !!keeps.length} onclick={() => aside(h.no, true)}>Lägg åt sidan</button></div>
+              <div class="act"><button class="btn" disabled={busy || !!keeps.length || !!h.items.length} onclick={() => aside(h.no, true)}>Lägg åt sidan</button></div>
               {#if keeps.length}
                 <p class="small" role="note">Den kan inte läggas åt sidan medan {listed(keeps)} är {keeps.length === 1 ? 'öppen' : 'öppna'}. Stäng {keeps.length === 1 ? 'punkten' : 'punkterna'} i ett protokoll först.</p>
+              {:else if h.items.length}
+                <p class="small" role="note">Den kan inte läggas åt sidan medan {listed(h.items.map((x) => `”${x}”`))} är {h.items.length === 1 ? 'planerad' : 'planerade'} för {meeting}. Ta bort {h.items.length === 1 ? 'den' : 'dem'} först.</p>
               {/if}
             {/if}
           </section>

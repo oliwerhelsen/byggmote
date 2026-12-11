@@ -124,8 +124,8 @@ export type Marks = { headings: { no: number; at: number }[]; marks: { kind: Kin
  * (`transcript`), or only its protocol. `discard`: the protocol's corrections by a person may go. */
 export type Again = { dir: string; what: 'transcript' | 'protocol'; discard?: boolean }
 /** A recording on its way to a protocol, or with `again` a meeting already there (then `file` is empty). With no
- * `seriesId` no protocol is written. */
-export type Job = { projectId: string; seriesId: string; file: string; title: string; marks?: Marks; again?: Again }
+ * `seriesId` no protocol is written. `agenda`: the one the recording window showed, which the protocol is written against. */
+export type Job = { projectId: string; seriesId: string; file: string; title: string; marks?: Marks; again?: Again; agenda?: AgendaPlan }
 export type Done = { dir: string; protocolError: string | null }
 
 /** Where a job is: the engine's own step names while it transcribes, then `llm` while the language model starts and `protocol` while it writes. */

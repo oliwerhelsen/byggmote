@@ -205,6 +205,8 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
         }
         if (!job.seriesId) return { dir, protocolError: null } // no series to number it in: the transcript is what there is
         try {
+          // recorded with the agenda: the meeting is the series' next, written against the agenda its window showed
+          if (!mine && job.agenda) await call(['series', 'take', projectId(job.projectId), seriesKey(job.seriesId), dir], agendaPlan(job.agenda))
           await write(dir)
           return { dir, protocolError: null }
         } catch (e) {

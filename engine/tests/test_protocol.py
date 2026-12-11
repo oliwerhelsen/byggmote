@@ -215,8 +215,11 @@ def test_a_meeting_is_written_against_its_own_agenda(project, held):
     first = held("Byggmöte 3", SAID)
     write(first, sid, no=3)
     series.heading(aid, sid, {"no": 9, "aside": True})
-    series.plan(aid, sid, {"skip": [7], "items": [{"heading": 4, "text": "Godkännande av ÄTA 14"}]})
+    shown = {"skip": [7], "items": [{"heading": 4, "text": "Godkännande av ÄTA 14"}]}
+    series.plan(aid, sid, shown)
     d = held("Byggmöte 4", SAID)
+    assert series.take(aid, sid, d, shown)["no"] == 4  # recorded with that agenda
+    series.plan(aid, sid, {"skip": [8]})  # the meeting after is planned before this one's protocol is written
     r = protocol.request(d, sid)
     assert "4. Ekonomi: ÄTA, betalningsplan, mängdreglering\n   - Planerad punkt: Godkännande av ÄTA 14\n" in r["prompt"]
     assert "7. Kvalitet" not in r["prompt"] and "9. Myndigheter" not in r["prompt"]
@@ -230,6 +233,17 @@ def test_a_meeting_is_written_against_its_own_agenda(project, held):
     assert [h["no"] for h in protocol.load(first)["headings"]] == list(range(1, 12))  # an earlier protocol is as it was
     assert 7 in [h["no"] for h in series.agenda(aid, sid)["headings"]]  # the next meeting takes it up again
     assert 9 not in [h["no"] for h in series.agenda(aid, sid)["headings"]]
+
+
+def test_a_recording_made_without_the_agenda_does_not_take_the_coming_meetings_plan(project, held):
+    aid, sid = project
+    series.plan(aid, sid, {"skip": [7], "items": [{"heading": 4, "text": "Godkännande av ÄTA 14"}]})
+    d = held("Byggmöte 1", SAID)  # an older recording, added afterwards
+    r = protocol.request(d, sid)
+    assert "Planerad punkt" not in r["prompt"] and "7. Kvalitet och miljö" in r["prompt"]
+    p = write(d, sid, [point(heading=7, kind="note", text="Fukt mäts.")])
+    assert [x["no"] for x in p["points"]] == ["1.7.1"]
+    assert [h["no"] for h in series.agenda(aid, sid)["left"]] == [7]  # still the coming meeting's
 
 
 def test_a_heading_set_aside_with_a_point_still_open_under_it_stays_on_the_agenda(project, held):

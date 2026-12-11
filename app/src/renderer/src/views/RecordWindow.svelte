@@ -147,7 +147,11 @@
       if (problem) return // what could not be saved is said above; the file that was written stays
       try {
         const file = await window.api.recordingStop(id)
-        await window.api.recordDone({ projectId: project.id, seriesId: series.id, file, title, marks: { headings: $state.snapshot(pressed), marks: $state.snapshot(marks) } })
+        // The agenda this window showed goes with the recording: its protocol is written against it, not a later one.
+        const shown = agenda
+          ? { skip: (agenda.left ?? []).map((h) => h.no), items: agenda.headings.flatMap((h) => (h.items ?? []).map((text) => ({ heading: h.no, text }))) }
+          : undefined
+        await window.api.recordDone({ projectId: project.id, seriesId: series.id, file, title, marks: { headings: $state.snapshot(pressed), marks: $state.snapshot(marks) }, agenda: shown })
       } catch (e) {
         problem = failure(e)
       }
@@ -290,9 +294,14 @@
                     <button class="heading" class:current={h.no === current} aria-current={h.no === current ? 'step' : undefined}
                       disabled={phase === 'saving' || phase === 'idle'} onclick={() => press(h.no)}>
                       <span class="no mono">{h.no}</span>
-                      <span class="grow">{h.name}{#if h.open.length}<span class="small muted"> · {h.open.length === 1 ? '1 öppen punkt' : `${h.open.length} öppna punkter`}</span>{/if}{#if h.items?.length}<span class="small muted"> · {h.items.length === 1 ? '1 planerad' : `${h.items.length} planerade`}</span>{/if}</span>
+                      <span class="grow">{h.name}{#if h.open.length}<span class="small muted"> · {h.open.length === 1 ? '1 öppen punkt' : `${h.open.length} öppna punkter`}</span>{/if}</span>
                       {#if at(h.no) !== undefined}<span class="mono small muted">{clock(at(h.no)!)}</span>{/if}
                     </button>
+                    {#if h.items?.length}
+                      <ul class="planned under" aria-label="Planerat under {h.name}">
+                        {#each h.items as item, i (i)}<li>{item}</li>{/each}
+                      </ul>
+                    {/if}
                   </li>
                 {/each}
               </ol>
@@ -399,6 +408,7 @@
   .no { flex: 0 0 18px; text-align: right; color: var(--ink-500); }
   .planned { margin: 4px 0 0; padding-left: 18px; color: var(--ink-700); font-size: var(--ui-small); }
   .planned li { list-style: disc; line-height: 1.4; }
+  .planned.under { margin: 0 0 4px 34px; }
   .foot { display: flex; gap: 8px; margin-top: 12px; }
   .foot .btn { flex: 1 1 0; min-height: 32px; height: 32px; padding: 0 8px; }
   .go { width: 9px; height: 9px; border-radius: 50%; background: #fff; }

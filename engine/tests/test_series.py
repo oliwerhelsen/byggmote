@@ -82,13 +82,36 @@ def test_a_series_without_any_heading_for_points_is_refused(project):
 def test_the_next_meeting_leaves_out_a_heading_and_plans_items(project):
     aid, sid = project
     p = series.plan(aid, sid, {"skip": [9], "items": [{"heading": 4, "text": "  Pris på ÄTA 15 "}, {"heading": 4, "text": "Betalningsplan"}]})
-    assert p == {"no": 1, "skip": [9], "items": [{"heading": 4, "text": "Pris på ÄTA 15"}, {"heading": 4, "text": "Betalningsplan"}]}
+    assert p == {"skip": [9], "items": [{"heading": 4, "text": "Pris på ÄTA 15"}, {"heading": 4, "text": "Betalningsplan"}]}
     a = series.agenda(aid, sid)
     assert [h["no"] for h in a["left"]] == [9]
     assert 9 not in [h["no"] for h in a["headings"]]
     assert a["headings"][3]["items"] == ["Pris på ÄTA 15", "Betalningsplan"]
-    assert series.plan(aid, sid, {}) == {"no": 1, "skip": [], "items": []}
-    assert "plans" not in series.get(series.load(areas.get(areas.load(), aid)), sid)
+    assert series.plan(aid, sid, {}) == {"skip": [], "items": []}
+    assert "plan" not in series.get(series.load(areas.get(areas.load(), aid)), sid)
+
+
+def test_a_heading_with_a_planned_item_is_not_set_aside(project):
+    aid, sid = project
+    series.plan(aid, sid, {"items": [{"heading": 3, "text": "Leverans av fönster"}]})
+    with pytest.raises(ArgError, match="planned items: Leverans av fönster"):
+        series.heading(aid, sid, {"no": 3, "aside": True})
+    assert series.agenda(aid, sid)["headings"][2]["items"] == ["Leverans av fönster"]
+
+
+def test_a_meeting_recorded_with_the_agenda_takes_it_and_the_next_meeting_is_planned(project, held):
+    aid, sid = project
+    shown = {"skip": [9], "items": [{"heading": 4, "text": "Pris på ÄTA 15"}]}
+    series.plan(aid, sid, shown)
+    d = held("Byggmöte 1", [(0, "Maria Lindqvist", "Välkomna.")])
+    assert series.take(aid, sid, d, shown) == {"no": 1} | shown
+    assert series.kept(d, sid) == shown
+    a = series.agenda(aid, sid)
+    assert a["no"] == 2 and a["left"] == [] and not any(h["items"] for h in a["headings"])
+    # a plan changed while the meeting was recorded is for the meeting after: it stays
+    series.plan(aid, sid, {"skip": [7]})
+    series.take(aid, sid, held("Byggmöte 2", [(0, "Maria Lindqvist", "Välkomna.")]), shown)
+    assert [h["no"] for h in series.agenda(aid, sid)["left"]] == [7]
 
 
 @pytest.mark.parametrize("bad", [{"skip": [40]}, {"skip": [True]}, {"items": [{"heading": 1, "text": "Närvaro"}]},
@@ -104,4 +127,4 @@ def test_a_series_json_from_before_loads_as_it_was(project):
     aid, sid = project
     s = series.get(series.load(areas.get(areas.load(), aid)), sid)
     assert set(s) == {"id", "name", "headings", "meetings"}
-    assert series.taken(s, 1, []) == s["headings"]
+    assert series.taken(s, series.planned(s)["skip"], []) == s["headings"]

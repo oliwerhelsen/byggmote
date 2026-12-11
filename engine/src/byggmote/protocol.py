@@ -196,9 +196,11 @@ def _dropped(reason: str, text: str, x: dict) -> dict:
     return {"reason": reason, "text": text, "time": _text(x.get("time")) or None, "quote": _text(x.get("quote")) or None}
 
 
-def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict], ps: list[dict], model: str | None = None) -> dict:
-    """The protocol of meeting `no` from the model's `answer` and the points earlier meetings left open (`prior`)."""
-    on = series.taken(s, no, prior)
+def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict], ps: list[dict], model: str | None = None,
+          skip: list[int] = ()) -> dict:
+    """The protocol of meeting `no` from the model's `answer` and the points earlier meetings left open (`prior`),
+    under the headings its agenda took up (`skip`: those it left out)."""
+    on = series.taken(s, list(skip), prior)
     ls, heads, known, dropped = lines(m), {h["no"]: h for h in on}, {key(r): r for r in roles(area)}, []
     new = []
     for x in answer.get("points") or []:
@@ -344,7 +346,8 @@ def request(d: Path, sid: str, no: int | None = None) -> dict:
     d = Path(d).expanduser()
     m, area, s, n, prior, ps = prepare(d, sid, no)
     day = datetime.fromisoformat(m["recorded_at"])
-    on, items = series.taken(s, n, prior), series.planned(s, n)["items"]
+    plan = series.kept(d, sid)
+    on, items = series.taken(s, plan["skip"], prior), plan["items"]
     heads = {h["no"]: h for h in on}
     agenda = [row for h in on for row in [
         f"{h['no']}. {h['name']}" + (" (fylls i av programmet, skriv inga punkter här)" if h.get("fill")
@@ -403,7 +406,7 @@ def answer(d: Path, sid: str, text: str, no: int | None = None, model: str | Non
         if not discard and (had := corrections(load(d) or {})):
             raise ArgError(f"the protocol has {had} corrections by a person: --discard writes over them")
         n = series.file(area, sid, d, n)
-        p = build(m, area, s, n, found, prior, ps, model)
+        p = build(m, area, s, n, found, prior, ps, model, series.kept(d, sid)["skip"])
         if was := (load(d) or {}).get("stommen"):  # written again, it is still the protocol Stommen was sent a version of
             p["stommen"] = was
         atomic_write(d / FILE, json.dumps(p, ensure_ascii=False, indent=1) + "\n")
