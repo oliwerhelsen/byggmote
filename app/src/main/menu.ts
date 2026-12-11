@@ -15,6 +15,7 @@ function can(c: Command): boolean {
   if (state.held) return false
   if (c === 'find') return state.meeting || state.view === 'points'
   if (c === 'inspector' || c === 'reveal') return state.meeting
+  if (c === 'mail') return state.protocol
   if (c === 'saveDocx' || c === 'savePdf' || c === 'saveMd' || c === 'copyText' || c === 'nextCheck' || c === 'rename') return state.protocol
   if (c === 'newPoint' || c === 'rewrite') return state.free
   if (c === 'transcribe') return state.again
@@ -83,6 +84,7 @@ export function buildMenu(open: () => void = reopen, mainWindows: () => BrowserW
         line,
         { label: 'Spara som', submenu: [item('saveDocx', 'Word…', 'CmdOrCtrl+Shift+S'), item('savePdf', 'PDF…'), item('saveMd', 'Markdown…')] },
         item('copyText', 'Kopiera texten', 'CmdOrCtrl+Shift+C'),
+        item('mail', 'Skicka per e-post…', 'CmdOrCtrl+Shift+E'),
         item('reveal', mac ? 'Visa i Finder' : process.platform === 'win32' ? 'Visa i Utforskaren' : 'Visa i mappen'),
         line,
         item('sync', 'Hämta från Stommen', mac ? 'Cmd+Shift+U' : 'F5'),

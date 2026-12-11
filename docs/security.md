@@ -7,7 +7,10 @@ Skriven från koden som den är. Det koden inte gör står inte här som ett lö
 `.dmg`; `README.md`, Installing). Installerarna är ännu inte signerade (se Luckor).
 
 Ljudet och hela transkriptet lämnar aldrig datorn. Tal, talare och protokoll görs lokalt. Det enda som går till Stommen
-är inloggningen och, när personen trycker på Skicka och godkänner listan, protokollets punkter.
+är inloggningen och, när personen trycker på Skicka och godkänner listan, protokollets punkter. Per e-post lämnar
+protokollet datorn bara genom personens eget e-postprogram, när personen skickar det därifrån: Byggmöte öppnar ett
+färdigt mejl med PDF:en och skickar ingenting självt. Till dess kan e-postprogrammet spara det oskickade mejlet, med
+PDF:en, som ett utkast i personens eget konto.
 
 ## Vad som lagras och var
 
@@ -17,6 +20,7 @@ Ljudet och hela transkriptet lämnar aldrig datorn. Tal, talare och protokoll g�
 | Stommen-anslutningen | Samma mapp, `stommen.json` (rättighet 0600) | Stommens adress, personens namn och organisationens namn, tid för senaste hämtning och sessionstoken. Token är krypterad med operativsystemets nyckelring (macOS Nyckelring, Windows DPAPI, Linux libsecret). Finns ingen nyckelring, eller är den Linux-reservens fasta nyckel, sparas ingen token: den lever tills appen stängs. Lösenordet sparas aldrig. |
 | Kunskapsbasen | `Dokument/Byggmöte` (eller mappen personen väljer; pekaren ligger i `~/.config/byggmote/byggmote.json`, Linux `$XDG_CONFIG_HOME/byggmote`) | `areas.json` (projekt), `people.json` (namn, e-post, kopplingar till Stommen), `learning.json`, och en mapp per möte: `meeting.json` (talare, transkript, och röstavtryck när Känn igen röster är på), `transcript.txt`, `audio.m4a`, `protocol.json`, `protocol.md`, `marks.json` (vad som markerades under inspelningen). Okrypterat, med filsystemets rättigheter. Kan ligga i en delad mapp (OneDrive, Teams) om personen väljer det. |
 | Sparad Word- eller PDF-fil | Den sökväg personen väljer i dialogen | Protokollet, med projektets logotyp och sidhuvud. Skrivs bara när personen sparar; appen håller ingen kopia. |
+| Protokoll att mejla | Tillfällig mapp, `byggmote-mail-<slump>/Protokoll ….pdf` (en ny mapp varje gång, som bara personen kan läsa) | Samma PDF som Spara som, för e-postprogrammet att bifoga. Ligger kvar så att programmet hinner läsa den, och tas bort av nästa mejl när den är en dag gammal. |
 | PDF under tillverkning | Tillfällig mapp, `byggmote-pdf-*` | Protokolltexten som HTML, för att skriva ut den; tas bort direkt efteråt. |
 | Inspelning under pågående möte | Tillfällig mapp, `byggmote-recordings/<id>.webm` | Skrivs en sekund i taget, tas bort när mötet har sin egen kopia. |
 | Modeller | Hugging Faces cache: `~/.cache/huggingface/hub` (eller `HF_HOME` / `HF_HUB_CACHE`) | Se `NOTICE.md`: fem modeller, 30 MB till 6 GB styck, hämtade på en fast commit. |
@@ -31,6 +35,7 @@ Ljudet och hela transkriptet lämnar aldrig datorn. Tal, talare och protokoll g�
 | Stommen, `POST /api/mobile/v1/projects/<id>/minutes` | Bara när personen trycker Skicka och godkänner listan, och inga kontroller återstår | Möteserie och möte (nummer, datum, längd), deltagare (namn, roll), rubriker, protokolltexten, och per punkt: nummer, rubrik, typ, text, roll, datum, öppen, hur många sekunder in i inspelningen den sades, **raden som sades där** och **vem som sa den**, om den skrevs av modellen, ändrades eller lades till av en person, bekräftade belopp. |
 | `huggingface.co` (och Hugging Faces egna nedladdningsadresser, som de byter vid behov) | Bara när modeller hämtas: "Modeller" i första start och Inställningar, eller när ett möte körs och en tal- eller talarmodell saknas. Protokollmodellen hämtas aldrig av en körning. | Förfrågan om en fast commit av ett repo, och filerna. Inget om personen eller mötet. Använder operativsystemets certifikatlager, så en TLS-inspektion i företaget fungerar. |
 | Systemets webbläsare | Personen klickar en https-länk i fönstret | Ingenting från appen. |
+| Personens eget e-postprogram | Bara när personen trycker på "Skicka per e-post", väljer mottagare och öppnar mejlet | Ett nytt mejl, inte skickat, med mottagarna, ämnet, texten och protokollet som PDF. E-postprogrammet visar det; det går ut bara om personen trycker på skicka där, genom sitt eget e-postkonto, men programmet kan först spara det som utkast i det kontot (Outlook sparar medan man skriver, Mail kan spara utkast på IMAP-servern). Byggmöte har inget e-postkonto, lösenord, SMTP eller e-posttjänst. |
 
 Inget annat går ut från Byggmötes egen kod. Fönstret kan inte kalla ut (`Content-Security-Policy: connect-src 'self'`), laddar inga teckensnitt eller
 skript utifrån, och appen har ingen uppdateringsfunktion, ingen kraschrapportering och ingen analys (sökt i koden).
@@ -57,6 +62,10 @@ på att den enda kända källan är avstängd och kontrollerad, och på denna f�
 | `ffmpeg`, `ffprobe` | Av motorn. Den installerade appen lägger sin egen kopia (`resources/engine/bin`) först på sökvägen; en utvecklingskörning använder datorns | I installeraren fastlåsta byggen med kontrollsumma: BtbN (LGPL 2.1) på Windows och Linux, Martin Riedl (GPL 3.0) på Mac. |
 | `llama-server` (llama.cpp) | Av motorn, en gång per protokoll; `BYGGMOTE_LLAMA_SERVER`, den installerade appens egen (`resources/engine/bin/llama`), annars `engine/bin`, annars `PATH` | `127.0.0.1`, slumpad port, `--offline --no-webui`. Med i installerarna för Windows och Linux, build b12590 med kontrollsumma. Mac-installeraren har ingen: på Mac används `mlx-lm` i Python. |
 | `taskkill` | Windows, för att stoppa motorn | |
+| `osascript` | macOS, vid "Skicka per e-post", när Mail eller Outlook öppnar mailto-länkar | Ber Mail eller Outlook (Apple Events) göra ett nytt mejl med PDF:en. Macen frågar personen en gång om Byggmöte får styra det programmet (Integritet och säkerhet, Automatisering); appen har rättigheten `com.apple.security.automation.apple-events` för det. |
+| `reg` | Windows, vid "Skicka per e-post" | Läser vilket program som är MAPI-klient (`HKCU`, sedan `HKLM`, `Software\Clients\Mail`, standardvärdet). Läser bara. |
+| `powershell.exe` | Windows, vid "Skicka per e-post" | `-NoProfile -NonInteractive -Command`, utan att ändra körningsprincipen. Anropar Simple MAPI (`MAPISendMailW` i `MAPI32.DLL`, via `Add-Type`), som Windows egen "Skicka till, E-postmottagare" gör, så att MAPI-klienten (klassiska Outlook, Thunderbird med flera; inte nödvändigtvis programmet för mailto-länkar) visar mejlet. Mejlet går i en miljövariabel, inte på kommandoraden. Där `Add-Type` inte är tillåtet (Constrained Language Mode, AppLocker) får personen reservvägen. |
+| `xdg-email` | Linux, vid "Skicka per e-post", när Thunderbird, Evolution eller KMail öppnar mailto-länkar | Öppnar ett nytt mejl med PDF:en bifogad. |
 | `id -F` | macOS, för personens fulla namn | |
 
 Appen ber om mikrofonen och inget annat som en sida kan be om. Fönstret körs i sandlåda, utan Node.

@@ -7,12 +7,15 @@ from . import areas, knowledge, meeting, people, protocol, series, stommen
 
 def projects() -> dict:
     """Every project but the fallback, with who holds which Roll, the Roller there are to choose from (a vacant one
-    too, in a Projekt of Stommen's), the Projekt's id in Stommen when it is Stommen's, and the series' next numbers."""
+    too, in a Projekt of Stommen's), the Projekt's id in Stommen when it is Stommen's, and the series' next numbers. A
+    person comes with their e-mail when it is known, so a protocol can be mailed to them."""
     cfg = areas.load()
-    names = {p["id"]: p["name"] for p in people.load()}
+    ps = {p["id"]: p for p in people.load()}
+    names = {pid: p["name"] for pid, p in ps.items()}
     return {"folder": str(knowledge.folder()), "projects": [
         {"id": a["id"], "name": a["name"], "stommen": a.get("stommen"), "roles": protocol.roles(a),
          "people": [{"id": pid, "name": names[pid]} | ({"role": protocol.held(a)[pid]} if pid in protocol.held(a) else {})
+                    | ({"email": ps[pid]["email"]} if ps[pid].get("email") else {})
                     for pid in dict.fromkeys([x["person"] for x in a.get("people", [])] + list(protocol.held(a))) if pid in names],
          "series": [{"id": s["id"], "name": s["name"], "next": series.next_no(s)} for s in series.load(a)["series"]]}
         for a in cfg["areas"] if a["id"] != areas.DEFAULT]}

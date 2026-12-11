@@ -28,6 +28,14 @@ const parts = (text: string): { text: string; bold: boolean }[] =>
  * `header`: a line of text (the contractor's name, an address) at the top of every page. `logo`: a PNG or JPEG.
  * `closing`: lines after the last heading, one paragraph each. That is where the consent line (stommen#268) and the
  * justering line (stommen#272) go once they exist: the caller passes them, this file does not know them. */
+/** The justering line for a protocol Stommen says is justerat (`stommen.confirmed` in protocol.json, as Stommen words
+ * it: the day, how and who). Null while it is not. */
+export function justering(c: { on: string; method: string; by: string } | null | undefined): string | null {
+  if (!c?.on || !c.by) return null
+  const how = ({ next_meeting: 'på nästa byggmöte', email: 'per e-post', signed: 'med underskrift' } as Record<string, string>)[c.method]
+  return `Protokollet justerades ${c.on}${how ? ` ${how}` : ''} av ${c.by}.`
+}
+
 export type Sheet = { header?: string; logo?: { data: Buffer; type: 'png' | 'jpg' }; closing?: string[] }
 
 /** A logo's width and height in pixels, read from the file's own header, so no image library is needed. */

@@ -1,9 +1,9 @@
 // The only way from the window to the computer: the calls of `Api`, each one a message to the main process.
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Api, Command, Job, ModelEvent, Progress, RecordCommand, RecordStatus } from '../shared/types'
-import { AGENDA_CHANNELS, CHANNELS } from '../shared/types'
+import { AGENDA_CHANNELS, CHANNELS, MAIL_CHANNELS } from '../shared/types'
 
-const calls = Object.fromEntries([...CHANNELS, ...AGENDA_CHANNELS].map((name) => [name, (...args: unknown[]) => ipcRenderer.invoke(name, ...args)]))
+const calls = Object.fromEntries([...CHANNELS, ...MAIL_CHANNELS, ...AGENDA_CHANNELS].map((name) => [name, (...args: unknown[]) => ipcRenderer.invoke(name, ...args)]))
 
 const api = {
   ...calls,

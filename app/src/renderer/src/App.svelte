@@ -259,7 +259,7 @@
     document.title = settings?.setUp && project ? `${what} – ${project.name} – Byggmöte` : 'Byggmöte'
   })
 
-  const PROTOCOL: Command[] = ['saveDocx', 'savePdf', 'saveMd', 'copyText', 'find', 'inspector', 'newPoint', 'nextCheck', 'rename', 'rewrite', 'transcribe', 'send',
+  const PROTOCOL: Command[] = ['saveDocx', 'savePdf', 'saveMd', 'copyText', 'mail', 'find', 'inspector', 'newPoint', 'nextCheck', 'rename', 'rewrite', 'transcribe', 'send',
     'editPoint', 'removePoint', 'nameSpeakers', 'attend', 'play', 'listen', 'back', 'forward', 'confirmation']
 
   /** A choice in the application menu, or its shortcut. The menu greys out what cannot run; this refuses it too. */
@@ -323,6 +323,7 @@
       about('Spara som PDF…', 'savePdf', undefined, doc.protocol, 'Mötet har inget protokoll'),
       about('Spara som Markdown…', 'saveMd', undefined, doc.protocol, 'Mötet har inget protokoll'),
       about('Kopiera texten', 'copyText', k('⇧⌘C', 'Ctrl+Skift+C'), doc.protocol, 'Mötet har inget protokoll'),
+      about('Skicka per e-post…', 'mail', k('⇧⌘E', 'Ctrl+Skift+E'), doc.protocol, 'Mötet har inget protokoll'),
       about(k('Visa i Finder', window.api.platform === 'win32' ? 'Visa i Utforskaren' : 'Visa i mappen'), 'reveal', undefined, true, ''),
       about('Byt namn på mötet…', 'rename', undefined, doc.protocol, 'Mötet har inget protokoll'),
       about('Skriv om protokollet…', 'rewrite', undefined, doc.free, fixed),

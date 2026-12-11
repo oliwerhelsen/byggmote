@@ -51,9 +51,11 @@ mac:
   category: public.app-category.productivity
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
-  entitlementsInherit: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
   extendInfo:
     # Not CFBundleName: Electron finds its helper apps by it ("<CFBundleName> Helper.app"), and with an ö the app stops
     # at start (Unable to find helper app). So the menu bar of the installed app says Byggmote.
     CFBundleDisplayName: Byggmöte
     NSMicrophoneUsageDescription: Byggmöte spelar in mötet med mikrofonen. Ljudet stannar på datorn.
+    # Skicka per e-post: a ready mail with the PDF, opened in Mail or Outlook (app/src/main/mail.ts). The Mac asks once.
+    NSAppleEventsUsageDescription: Byggmöte öppnar ett färdigt mejl med protokollet i ditt e-postprogram. Du skickar det själv därifrån.

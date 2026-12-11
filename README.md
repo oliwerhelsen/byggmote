@@ -16,7 +16,8 @@ the app. A correction is not tied to who is signed in. It installs on Windows, L
 tools (Installing, below), not yet signed.
 It also works with no Stommen at all: a project is made in the window (Projekt in the menu), with the people at its
 meetings and their Roller, and its first mötesserie is started with it. A protocol is kept as `protocol.md` in the
-meeting's folder, and the window can save it as a file or copy its text. Stommen is the thing to add later, from the
+meeting's folder, and the window can save it as a file, copy its text, or send it by mail to the people at the
+meeting: a ready mail with the PDF opens in the person's own mail program, and they send it from there. Stommen is the thing to add later, from the
 Stommen view. A first run (name, microphone, models, Stommen) and Inställningar (name, where meetings are kept, microphone, Recognise Voices,
 open at login, models, licences) are in the app; the app keeps them in its own folder (`settings.json`). Still to build:
 the phone recorder.
@@ -181,14 +182,44 @@ is printed by the app's own hidden window, so it is the same on Windows, Linux a
 
 A Projekt can give the file its look: put `header.txt` (one line) and `logo.png`, `logo.jpg` or `logo.jpeg` in
 `mallar/<project id>/` in the folder where Byggmöte keeps its projects (Inställningar shows it). The header and logo
-go at the top of the Word file's every page and of the PDF's first. Without them the file is plain. The consent line and
-the justering line are not kept anywhere yet: `closingLines` in `app/src/main/index.ts` is where they go, and both files
-then end with them.
+go at the top of the Word file's every page and of the PDF's first. Without them the file is plain. A protocol Stommen
+says is justerat ends with the justering line (who, when and how, as kept in `protocol.json`). The consent line is
+not kept anywhere yet: `closingLines` in `app/src/main/index.ts` is where it goes, and both files then end with it.
 
 Teams meeting notes (and Copilot's recap) summarise a call for the people in it. A Byggmöte protocol is numbered by
 heading, gives each point a Roll and a date, carries open points over from the earlier meeting, and every point points
 at the sentence in the recording. Sent on to Stommen, a point becomes an ÄTA, a risk or a decision there with that trail.
 The file is for those who work in Word and Outlook; the lines to Stommen are why to record here.
+
+### Skicka per e-post
+
+"Skicka per e-post" (on the protocol's toolbar, in Arkiv, ⇧⌘E / Ctrl+Shift+E) sends the protocol to the people at
+the meeting from the person's own mail address. A sheet picks the recipients first: the attendees with an address
+are ticked, the project's other people can be ticked, and more addresses can be typed in. In a Projekt from Stommen
+the addresses are its Kontakter's; in a project of this computer's own, an address typed in for a person is kept on
+them (`byggmote people set`) and offered next time. The subject names the meeting, the Projekt and the day, and the
+short text can be changed. Then the mail opens in the mail program, with the same PDF as Spara som attached, and the
+person reads it and presses send there. Byggmöte keeps no mail account and sends nothing itself
+(`app/src/main/mail.ts`).
+
+A `mailto:` link cannot carry a file, so each system has its way, chosen by the program that opens mailto links (on
+Windows by the MAPI client, `Software\Clients\Mail`, which is what Simple MAPI opens):
+
+| Computer | Mail program | How | Tried |
+| --- | --- | --- | --- |
+| Mac | Outlook (the new one too) | AppleScript, `make new outgoing message` | Outlook 16.115 (new Outlook): recipients, subject, text and the PDF there |
+| Mac | Mail | AppleScript | Mail on macOS 26: recipients and subject there, the file attached without an error |
+| Windows | Classic Outlook, Thunderbird and others with Simple MAPI | `MAPISendMailW` from PowerShell | Not tried on a Windows computer |
+| Linux | Thunderbird, Evolution, KMail | `xdg-email --attach` | Not tried |
+
+Anything else (a browser for webmail, the new Outlook on Windows if Simple MAPI does not reach it, a program the app
+does not know, none at all) gets the fallback in the sheet, with why: the PDF saved where the person says, the
+addresses copied, and the subject and text to copy. The Mac asks once whether Byggmöte may steer Mail or Outlook; a
+no also gets the fallback, with where to change it. On Windows a MAPI call that has not answered after 20 seconds
+(it waits while the mail is shown) is said as that, with the fallback beside it. `tests/mail.spec.ts` covers picking
+the recipients, the mail that is built and the fallback: `BYGGMOTE_MAIL_OUT=<folder>` puts the mail there as
+`mail.json` with its PDF instead of in a mail program, and `BYGGMOTE_MAIL_PROGRAM=<name>` stands in for the
+computer's mail program (`Google Chrome` gives the webmail fallback).
 
 ### Stommen
 
