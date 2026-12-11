@@ -17,8 +17,9 @@ PYTHON=3.12
 
 # Pinned builds. A new one is a change here, with its checksum, checked like code.
 LLAMA=b12590
-FFMPEG_BTBN=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-24-12-41
-FFMPEG_BTBN_NAME=ffmpeg-n9.0.2-963-g4d831360c9
+# BtbN keeps a daily build for about two weeks and the last one of each month for good: pin a month-end build.
+FFMPEG_BTBN=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45
+FFMPEG_BTBN_NAME=ffmpeg-n9.1-7-gb19b76de55
 FFMPEG_MAC=https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1
 
 case "$(uname -s)" in
@@ -42,6 +43,11 @@ fetch() {
   fi
 }
 
+# unpack ZIP DIR. Git Bash on GitHub's Windows runners no longer has unzip; 7-Zip is on that image.
+unpack() {
+  if command -v unzip >/dev/null; then unzip -q -o "$1" -d "$2"; else 7z x -y -bd -o"$2" "$1" >/dev/null; fi
+}
+
 rm -rf "$OUT"
 mkdir -p "$OUT/bin" "$OUT/licenses" "$DL"
 
@@ -62,22 +68,22 @@ uv pip install --python "$PY" --break-system-packages --link-mode copy --compile
 # ffmpeg and ffprobe. LGPL builds on Windows and Linux; the Mac's are GPL builds (NOTICE.md).
 case "$OS" in
   windows)
-    fetch "$FFMPEG_BTBN/$FFMPEG_BTBN_NAME-win64-lgpl-9.0.zip" ffmpeg-win.zip 4eac755f025785c71ae3fc3fe7b531d59bc058de8f3173917f043f7f31e4aa97
-    unzip -q -o "$DL/ffmpeg-win.zip" -d "$DL"
-    cp "$DL/$FFMPEG_BTBN_NAME-win64-lgpl-9.0/bin/"{ffmpeg,ffprobe}.exe "$OUT/bin/"
-    cp "$DL/$FFMPEG_BTBN_NAME-win64-lgpl-9.0/LICENSE.txt" "$OUT/licenses/ffmpeg.txt"
+    fetch "$FFMPEG_BTBN/$FFMPEG_BTBN_NAME-win64-lgpl-9.1.zip" ffmpeg-win.zip b6542fbb6d391bab3c52f77210e2403b3804b90241c3099f8497d8f4ca772536
+    unpack "$DL/ffmpeg-win.zip" "$DL"
+    cp "$DL/$FFMPEG_BTBN_NAME-win64-lgpl-9.1/bin/"{ffmpeg,ffprobe}.exe "$OUT/bin/"
+    cp "$DL/$FFMPEG_BTBN_NAME-win64-lgpl-9.1/LICENSE.txt" "$OUT/licenses/ffmpeg.txt"
     ;;
   linux)
-    fetch "$FFMPEG_BTBN/$FFMPEG_BTBN_NAME-linux64-lgpl-9.0.tar.xz" ffmpeg-linux.tar.xz 75b1a510465a1b07e309883da7553438aa05009f415148b3f230292f18431102
+    fetch "$FFMPEG_BTBN/$FFMPEG_BTBN_NAME-linux64-lgpl-9.1.tar.xz" ffmpeg-linux.tar.xz bf268ec74d429d326b1aabcce78012d463f383ada0a2d1c438f9343a753cb1d6
     tar -xJf "$DL/ffmpeg-linux.tar.xz" -C "$DL"
-    cp "$DL/$FFMPEG_BTBN_NAME-linux64-lgpl-9.0/bin/"{ffmpeg,ffprobe} "$OUT/bin/"
-    cp "$DL/$FFMPEG_BTBN_NAME-linux64-lgpl-9.0/LICENSE.txt" "$OUT/licenses/ffmpeg.txt"
+    cp "$DL/$FFMPEG_BTBN_NAME-linux64-lgpl-9.1/bin/"{ffmpeg,ffprobe} "$OUT/bin/"
+    cp "$DL/$FFMPEG_BTBN_NAME-linux64-lgpl-9.1/LICENSE.txt" "$OUT/licenses/ffmpeg.txt"
     ;;
   mac)
     fetch "$FFMPEG_MAC/ffmpeg.zip" ffmpeg-mac.zip 1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1
     fetch "$FFMPEG_MAC/ffprobe.zip" ffprobe-mac.zip 6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd
-    unzip -q -o "$DL/ffmpeg-mac.zip" -d "$OUT/bin"
-    unzip -q -o "$DL/ffprobe-mac.zip" -d "$OUT/bin"
+    unpack "$DL/ffmpeg-mac.zip" "$OUT/bin"
+    unpack "$DL/ffprobe-mac.zip" "$OUT/bin"
     printf 'ffmpeg and ffprobe built by Martin Riedl (https://ffmpeg.martin-riedl.de), GPL 3.0.\nSource: https://ffmpeg.org/download.html\n' >"$OUT/licenses/ffmpeg.txt"
     ;;
 esac
@@ -86,7 +92,7 @@ esac
 case "$OS" in
   windows)
     fetch "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-win-cpu-x64.zip" llama-win.zip e895687489ceed01770fd5101ac377ad77ed41b5b2b7dafc8e1e1bfca613ba62
-    mkdir -p "$OUT/bin/llama" && unzip -q -o "$DL/llama-win.zip" -d "$OUT/bin/llama"
+    mkdir -p "$OUT/bin/llama" && unpack "$DL/llama-win.zip" "$OUT/bin/llama"
     ;;
   linux)
     fetch "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-ubuntu-x64.tar.gz" llama-linux.tar.gz 1d3496a307edd845e206e7265c132f4229a9fdcd2113da677819b18bebf5abbd
