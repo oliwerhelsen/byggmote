@@ -252,12 +252,24 @@ touching `~/Documents/Byggmöte`.
 
 `protocol` writes `protocol.json` (the record) and `protocol.md` (the same for reading) into the meeting's folder.
 
+The agenda is the projektledare's, for the series and for the next meeting alone (the Dagordning view does the same):
+
+    echo '{"no": 4, "name": "Ekonomi och ÄTA", "hint": "Betalningsplan"}' | byggmote series heading kv-eken-kontorshus byggmote
+    echo '{"name": "Samordning installationer"}' | byggmote series heading kv-eken-kontorshus byggmote     goes last
+    echo '{"no": 9, "aside": true}' | byggmote series heading kv-eken-kontorshus byggmote     false brings it back
+    echo '{"skip": [7], "items": [{"heading": 3, "text": "Leverans av fönster"}]}' | byggmote series plan kv-eken-kontorshus byggmote
+
+A heading set aside keeps its number and is left out of the agendas, recordings and protocols to come. The plan is
+the next meeting's only: a heading it leaves out gets no points, and a planned item is in the agenda the model is given,
+so what is said about it becomes a point under its heading with its number. A heading with an open point is neither
+set aside nor left out. A protocol already written keeps the headings it was written with.
+
 ### What the engine decides, not the model
 
 - **No source, nothing shown.** A point is kept only when its quote is in the transcript, and then it points at the line
   where that is said. What the model proposed without one is listed under `dropped`.
 - **Numbers.** A point is `<meeting>.<heading>.<n>`. The engine sets it. A point left open follows along under its own
-  number until a meeting closes it, so a heading keeps its number for good: rename it or add one last, never move one.
+  number until a meeting closes it, so a heading keeps its number for good: rename it, add one last or set one aside, never move or remove one.
 - **Amounts.** Every amount in a point carries a check with the words the recording has, for a person to confirm.
 - **Roles.** Responsibility goes to a Roll the project has. A role it lacks becomes a check, never a guess.
 

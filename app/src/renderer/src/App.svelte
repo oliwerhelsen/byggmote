@@ -546,7 +546,7 @@
           {:else if view.name === 'points'}
             <OpenPoints {project} {rows} {agendas} {go} />
           {:else if view.name === 'agenda'}
-            <Agenda {project} series={view.series} />
+            <Agenda {project} series={view.series} changed={() => stale++} />
           {:else if view.name === 'working'}
             {@const run = runs.find((r) => r.id === shown)}
             {#if run}<Working {run} {project} waiting={run !== runs.find((r) => !r.problem) && !run.problem} retry={() => retry(run)} dismiss={() => dismiss(run)} />{/if}

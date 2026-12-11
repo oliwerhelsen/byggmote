@@ -2,8 +2,11 @@
 
 A series is one kind of recurring meeting in a project: Byggmöte, Samordningsmöte. A point (punkt) is numbered
 <meeting>.<heading>.<n> and follows along from meeting to meeting until one closes it, so a heading (rubrik) keeps its
-number for good: it can be renamed and new ones go last, never moved or removed. `series.json` in the project's
-folder has the series; the points are in each meeting's protocol.json (protocol.py)."""
+number for good: it can be renamed and new ones go last, never moved or removed. A heading the project does not use is
+set aside (`aside`): it keeps its number and is left out of the agendas to come, until it is brought back. One meeting's
+agenda can leave out a heading and plan items under one (`plans`, by meeting number), and that meeting's protocol is
+written against it. A heading with open points is never left out: a point must not fall off the agenda unseen.
+`series.json` in the project's folder has the series; the points are in each meeting's protocol.json (protocol.py)."""
 import json
 from pathlib import Path
 
@@ -100,9 +103,16 @@ def start(area_id: str, given) -> dict:
 
 
 def heading(area_id: str, sid: str, given) -> dict:
-    """{"no", "name", "hint"} renames heading `no`; without `no`, a new heading with the next number. Nothing else: a
-    point's number names its heading."""
-    f = areas.fields(given, {"no": int, "name": str, "hint": (str, type(None))}, ("name",))
+    """{"no", "name", "hint"} renames heading `no`; without `no`, a new heading with the next number. {"no", "aside"}
+    sets it aside from the next meeting on, or brings it back. Nothing else: a point's number names its heading."""
+    allowed = {"no": int, "name": str, "hint": (str, type(None)), "aside": bool}
+    f = areas.fields(given, allowed)
+    if isinstance(f.get("no"), bool):
+        raise ArgError("wrong type for no")
+    if "no" not in f or "name" in f:
+        areas.fields(f, allowed, ("name",))
+    if "aside" in f and "no" not in f:
+        raise ArgError("aside: a new heading is not set aside")
     with knowledge.locked(knowledge.folder()):
         area = areas.get_known(areas.load(), area_id)
         data = load(area)
@@ -111,7 +121,14 @@ def heading(area_id: str, sid: str, given) -> dict:
             h = next((h for h in s["headings"] if h["no"] == f["no"]), None)
             if not h:
                 raise ArgError(f"no heading {f['no']}")
-            new = _heading({"name": f["name"], "hint": f["hint"] if "hint" in f else h.get("hint"), "fill": h.get("fill")}, h["no"])
+            if f.get("aside") and not h.get("aside"):
+                _free(area, s, h["no"])
+                if not [x for x in s["headings"] if x is not h and not x.get("aside") and not x.get("fill")]:
+                    raise ArgError("the series needs a heading for points")
+            new = _heading({"name": f.get("name", h["name"]), "hint": f["hint"] if "hint" in f else h.get("hint"),
+                            "fill": h.get("fill")}, h["no"])
+            if f.get("aside", h.get("aside")):
+                new["aside"] = True
             h.clear()
             h.update(new)
         else:
@@ -119,6 +136,62 @@ def heading(area_id: str, sid: str, given) -> dict:
             s["headings"].append(h)
         _save(area, data)
     return h
+
+
+def _free(area: dict, s: dict, no: int):
+    """Heading `no` can be left out of the next meeting: no point is open under it."""
+    from . import protocol
+    still = [p["no"] for p in protocol.open_points(area, s, next_no(s)) if p["heading"] == no]
+    if still:
+        raise ArgError(f"heading {no} has open points: {', '.join(still)}")
+
+
+def plan(area_id: str, sid: str, given) -> dict:
+    """The next meeting's own agenda from {"skip": [heading], "items": [{"heading", "text"}]}: the headings it leaves
+    out and the items planned under the others. It replaces the plan that meeting had; an empty one removes it."""
+    f = areas.fields(given, {"skip": list, "items": list})
+    with knowledge.locked(knowledge.folder()):
+        area = areas.get_known(areas.load(), area_id)
+        data = load(area)
+        s = get(data, sid)
+        no, heads = next_no(s), {h["no"]: h for h in s["headings"] if not h.get("aside")}
+        skip = []
+        for x in f.get("skip") or []:
+            if isinstance(x, bool) or x not in heads:
+                raise ArgError(f"skip: no heading {x}")
+            if x not in skip:
+                _free(area, s, x)
+                skip.append(x)
+        if not [h for k, h in heads.items() if k not in skip and not h.get("fill")]:
+            raise ArgError("the meeting needs a heading for points")
+        items = []
+        for x in f.get("items") or []:
+            if not isinstance(x, dict) or set(x) - {"heading", "text"} or not isinstance(x.get("text"), str):
+                raise ArgError('items: expected [{"heading": N, "text": TEXT}]')
+            h, text = x.get("heading"), " ".join(x["text"].split())
+            if isinstance(h, bool) or h not in heads or heads[h].get("fill") or h in skip:
+                raise ArgError(f"items: no heading for points: {h}")
+            if not text:
+                raise ArgError("items: missing text")
+            items.append({"heading": h, "text": text})
+        p = {"no": no, "skip": sorted(skip), "items": items}
+        s["plans"] = [x for x in s.get("plans", []) if x["no"] != no] + ([p] if skip or items else [])
+        if not s["plans"]:
+            del s["plans"]
+        _save(area, data)
+    return p
+
+
+def planned(s: dict, no: int) -> dict:
+    """Meeting `no`'s own plan: {"skip", "items"}, both empty when it has none."""
+    return next((x for x in s.get("plans", []) if x["no"] == no), {"skip": [], "items": []})
+
+
+def taken(s: dict, no: int, still: list[dict]) -> list[dict]:
+    """The headings meeting `no` takes up: the series' own but those set aside and those its plan leaves out. A
+    heading with a point open under it (`still`) is always there."""
+    skip, under = planned(s, no)["skip"], {p["heading"] for p in still}
+    return [h for h in s["headings"] if h["no"] in under or not h.get("aside") and h["no"] not in skip]
 
 
 def meetings(area: dict, s: dict) -> list[tuple[int, Path]]:
@@ -162,11 +235,16 @@ def filed(area: dict, s: dict, d: Path) -> int | None:
 
 
 def agenda(area_id: str, sid: str) -> dict:
-    """The next meeting's agenda: its number, the headings, and under each the points earlier meetings left open."""
+    """The next meeting's agenda: its number, the headings it takes up, and under each the points earlier meetings
+    left open and the items planned for it. `left`: the headings this meeting leaves out; `aside`: those set aside."""
     from . import protocol
     area = areas.get_known(areas.load(), area_id)
     s = get(load(area), sid)
     no = next_no(s)
-    still = protocol.open_points(area, s, no)
+    still, items = protocol.open_points(area, s, no), planned(s, no)["items"]
+    on = taken(s, no, still)
     return {"series": s["id"], "name": s["name"], "no": no,
-            "headings": [h | {"open": [p for p in still if p["heading"] == h["no"]]} for h in s["headings"]]}
+            "headings": [h | {"open": [p for p in still if p["heading"] == h["no"]],
+                              "items": [x["text"] for x in items if x["heading"] == h["no"]]} for h in on],
+            "left": [h for h in s["headings"] if h not in on and not h.get("aside")],
+            "aside": [h for h in s["headings"] if h not in on and h.get("aside")]}
