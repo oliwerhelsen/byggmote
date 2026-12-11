@@ -11,7 +11,7 @@ export type Project = { id: string; name: string; stommen: string | null; roles:
 export type Kind = 'decision' | 'todo' | 'changeOrder' | 'deviation' | 'question' | 'risk' | 'note'
 /** Something for a person to read against the recording. `confirmed`: when a person said the amount is right. */
 export type Check = { code: 'amount'; value: string; said: string; confirmed?: string } | { code: 'role'; said: string }
-export type Heading = { no: number; name: string; hint?: string; fill?: string }
+export type Heading = { no: number; name: string; hint?: string; fill?: string; aside?: boolean }
 
 /** What a person may set on a point: the first six on the meeting's own, `follow` and the last three on an earlier meeting's. */
 export type PointFields = Partial<{ text: string; kind: Kind; heading: number; role: string | null; due: string | null; open: boolean; follow: string | null }>
@@ -111,7 +111,13 @@ export type Standing = {
 export type Confirmation = { on: string; method: 'next_meeting' | 'email' | 'signed'; by: string }
 
 export type OpenPoint = { no: string; heading: number; kind: Kind; text: string; role: string | null; due: string | null }
-export type Agenda = { series: string; name: string; no: number; headings: (Heading & { open: OpenPoint[] })[] }
+/** `items`: what is planned under a heading for this meeting only. `left`: the headings this meeting leaves out;
+ * `aside`: those the series has set aside. Both keep their numbers, and neither has an open point under it. */
+export type Agenda = { series: string; name: string; no: number; headings: (Heading & { open: OpenPoint[]; items?: string[] })[]; left?: Heading[]; aside?: Heading[] }
+/** A change to a series' heading: `name` and `hint` of heading `no`, or a new one without `no`; `aside` sets it aside or brings it back. */
+export type HeadingFields = { no?: number; name?: string; hint?: string | null; aside?: boolean }
+/** The next meeting's own agenda: the headings it leaves out and the items planned under the others. */
+export type AgendaPlan = { skip: number[]; items: { heading: number; text: string }[] }
 
 /** What was pressed while recording, in seconds of recorded sound. */
 export type Marks = { headings: { no: number; at: number }[]; marks: { kind: Kind; at: number }[] }
@@ -120,8 +126,8 @@ export type Marks = { headings: { no: number; at: number }[]; marks: { kind: Kin
  * (`transcript`), or only its protocol. `discard`: the protocol's corrections by a person may go. */
 export type Again = { dir: string; what: 'transcript' | 'protocol'; discard?: boolean }
 /** A recording on its way to a protocol, or with `again` a meeting already there (then `file` is empty). With no
- * `seriesId` no protocol is written. */
-export type Job = { projectId: string; seriesId: string; file: string; title: string; marks?: Marks; again?: Again }
+ * `seriesId` no protocol is written. `agenda`: the one the recording window showed, which the protocol is written against. */
+export type Job = { projectId: string; seriesId: string; file: string; title: string; marks?: Marks; again?: Again; agenda?: AgendaPlan }
 export type Done = { dir: string; protocolError: string | null }
 
 /** Where a job is: the engine's own step names while it transcribes, then `llm` while the language model starts and `protocol` while it writes. */
@@ -151,6 +157,10 @@ export interface Api {
   meeting(dir: string): Promise<MeetingDetail>
   audio(dir: string): Promise<Uint8Array | null>
   startSeries(projectId: string, name: string): Promise<SeriesRef>
+  /** A series' heading renamed, added last, set aside or brought back, from the next meeting on. */
+  headingSet(projectId: string, seriesId: string, fields: HeadingFields): Promise<Heading>
+  /** The next meeting's own agenda; an empty one gives it the series' headings. */
+  agendaPlan(projectId: string, seriesId: string, plan: AgendaPlan): Promise<AgendaPlan>
   pickRecording(): Promise<string | null>
   process(job: Job): Promise<Done>
   nameSpeaker(dir: string, speaker: string, who: { person: string } | { name: string }): Promise<void>
@@ -288,3 +298,5 @@ export const CHANNELS = ['projects', 'meetings', 'agenda', 'meeting', 'audio', '
   'nameSpeaker', 'setTitle', 'changePoint', 'addPoint', 'removePoint', 'restorePoint', 'confirmCheck', 'attend', 'stommenState', 'stommenSignIn', 'stommenSync', 'stommenSignOut', 'stommenSend', 'stommenConfirmation', 'projectAdd', 'projectRename', 'projectDelete', 'personAdd', 'personRemove', 'protocolSave', 'protocolCopy', 'recordingStart', 'recordingChunk', 'recordingStop', 'recordingDiscard', 'settings', 'settingsSet', 'setUp', 'models', 'modelsDownload', 'modelsCancel', 'computer', 'folderShow', 'folderChoose', 'menuState', 'recordOpen', 'recordStatus', 'recordDone', 'recordClose', 'recordShow', 'recordCommand', 'recordFit', 'meetingShow', 'settingsOpen', 'changed', 'shortcutListen', 'settingsFit'] as const
 /** The calls of mailing a protocol (app/src/main/mail.ts), beside the others. */
 export const MAIL_CHANNELS = ['mailOpen', 'mailSave', 'personEmail', 'clipboardWrite'] as const
+/** The agenda's changes, beside CHANNELS: the preload exposes both. */
+export const AGENDA_CHANNELS = ['headingSet', 'agendaPlan'] as const

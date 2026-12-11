@@ -200,3 +200,61 @@ def test_an_answer_is_read_with_or_without_text_around_it():
     for bad in ("Jag kan inte läsa utskriften.", '{"points": "inga"}', '{"points": [}'):
         with pytest.raises(ValueError):
             protocol.read(bad)
+
+
+def test_a_heading_with_open_points_is_not_left_out(project, held):
+    aid, sid = project
+    write(held("Byggmöte 3", SAID), sid, [point(kind="todo", text="Underlag skickas."), point(kind="question", text="Pris?")], no=3)
+    for change in (lambda: series.heading(aid, sid, {"no": 4, "aside": True}), lambda: series.plan(aid, sid, {"skip": [4]})):
+        with pytest.raises(ArgError, match="3.4.1, 3.4.2"):
+            change()
+
+
+def test_a_meeting_is_written_against_its_own_agenda(project, held):
+    aid, sid = project
+    first = held("Byggmöte 3", SAID)
+    write(first, sid, no=3)
+    series.heading(aid, sid, {"no": 9, "aside": True})
+    shown = {"skip": [7], "items": [{"heading": 4, "text": "Godkännande av ÄTA 14"}]}
+    series.plan(aid, sid, shown)
+    d = held("Byggmöte 4", SAID)
+    assert series.take(aid, sid, d, shown)["no"] == 4  # recorded with that agenda
+    series.plan(aid, sid, {"skip": [8]})  # the meeting after is planned before this one's protocol is written
+    r = protocol.request(d, sid)
+    assert "4. Ekonomi: ÄTA, betalningsplan, mängdreglering\n   - Planerad punkt: Godkännande av ÄTA 14\n" in r["prompt"]
+    assert "7. Kvalitet" not in r["prompt"] and "9. Myndigheter" not in r["prompt"]
+    assert r["schema"]["properties"]["points"]["items"]["properties"]["heading"]["enum"] == [2, 3, 4, 5, 6, 8, 10, 11]
+    p = write(d, sid, [point(kind="decision", text="ÄTA 14 godkänns."), point(heading=7), point(heading=9)])
+    assert [(x["no"], x["text"]) for x in p["points"]] == [("4.4.1", "ÄTA 14 godkänns.")]
+    assert [x["reason"] for x in p["dropped"]] == ["heading", "heading"]
+    assert [h["no"] for h in p["headings"]] == [1, 2, 3, 4, 5, 6, 8, 10, 11]
+    text = (d / protocol.TEXT).read_text(encoding="utf-8")
+    assert "## 8. Hinder och störningar" in text and "## 7." not in text and "## 9." not in text
+    assert [h["no"] for h in protocol.load(first)["headings"]] == list(range(1, 12))  # an earlier protocol is as it was
+    assert 7 in [h["no"] for h in series.agenda(aid, sid)["headings"]]  # the next meeting takes it up again
+    assert 9 not in [h["no"] for h in series.agenda(aid, sid)["headings"]]
+
+
+def test_a_recording_made_without_the_agenda_does_not_take_the_coming_meetings_plan(project, held):
+    aid, sid = project
+    series.plan(aid, sid, {"skip": [7], "items": [{"heading": 4, "text": "Godkännande av ÄTA 14"}]})
+    d = held("Byggmöte 1", SAID)  # an older recording, added afterwards
+    r = protocol.request(d, sid)
+    assert "Planerad punkt" not in r["prompt"] and "7. Kvalitet och miljö" in r["prompt"]
+    p = write(d, sid, [point(heading=7, kind="note", text="Fukt mäts.")])
+    assert [x["no"] for x in p["points"]] == ["1.7.1"]
+    assert [h["no"] for h in series.agenda(aid, sid)["left"]] == [7]  # still the coming meeting's
+
+
+def test_a_heading_set_aside_with_a_point_still_open_under_it_stays_on_the_agenda(project, held):
+    aid, sid = project
+    series.heading(aid, sid, {"no": 9, "aside": True})
+    d = held("Byggmöte 3", SAID)
+    write(d, sid, no=3)
+    # a person puts an open point under it in a protocol that still had it: the point must not fall off unseen
+    p = protocol.load(d)
+    p["headings"].append({"no": 9, "name": "Myndigheter"})
+    p["points"].append({"no": "3.9.1", "heading": 9, "kind": "todo", "text": "Startbesked sökes.", "role": None, "due": None,
+                        "open": True, "at": None, "line": None, "quote": None, "checks": []})
+    (d / protocol.FILE).write_text(json.dumps(p), encoding="utf-8")
+    assert [h["no"] for h in series.agenda(aid, sid)["headings"] if h["open"]] == [9]

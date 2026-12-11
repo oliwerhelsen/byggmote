@@ -153,6 +153,24 @@ def test_a_protocol_goes_to_stommen_with_where_each_point_was_said(config):
     assert (items["4.3.2"]["written"], items["4.3.2"]["saidAt"], items["4.3.2"]["speaker"]["name"]) == ("person", 494, "Jonas Bergström")
 
 
+def test_a_protocol_goes_to_stommen_with_its_numbers_when_a_heading_is_set_aside_or_left_out(config):
+    areas.load()
+    stommen.take(given())
+    sid = series.start(eken()["id"], {"name": "Byggmöte"})["id"]
+    series.heading(eken()["id"], sid, {"no": 3, "aside": True})
+    d = hold("Byggmöte 1", SAID)
+    series.take(eken()["id"], sid, d, {"skip": [5], "items": [{"heading": 6, "text": "Skyddsrond"}]})
+    protocol.answer(d, sid, json.dumps({"points": [point(kind="decision", text="ÄTA 14 godkänns."),
+                                                   point(heading=8, kind="note", text="Stommen på plan tre är klar.", time="08:14",
+                                                         quote="Stomresningen på plan tre är klar")]}))
+    m = stommen.minutes(d)["minutes"]
+    assert [h["number"] for h in m["headings"]] == [1, 2, 4, 6, 7, 8, 9, 10, 11]
+    assert m["headings"][2] == {"number": 4, "name": "Ekonomi"}
+    assert [(x["number"], x["heading"]) for x in m["items"]] == [("1.4.1", 4), ("1.8.1", 8)]
+    assert all(set(h) == {"number", "name"} for h in m["headings"])  # nothing new is sent: no aside, no plan
+    assert "Skyddsrond" not in json.dumps(m, ensure_ascii=False)
+
+
 def test_a_protocol_is_not_sent_for_a_roll_stommen_no_longer_has(config):
     areas.load()
     stommen.take(given())

@@ -4,6 +4,7 @@ import { appendFile, copyFile, mkdir, readFile, rm, statfs, writeFile } from 'no
 import { homedir, totalmem } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell } from 'electron'
+import type { AgendaPlan, Heading, HeadingFields } from '../shared/types'
 import { RECORD_COMMANDS, type Agenda, type Confirmation, type Api, type Done, type Job, type MeetingDetail, type MeetingRow, type ModelEvent, type ModelRow, type NewPoint, type PointFields, type Progress, type Project, type SeriesRef } from '../shared/types'
 import { call, protocol, run, stopAll, stream } from './engine'
 import * as kept from './settings'
@@ -132,6 +133,28 @@ const correct = async (args: string[], fields?: PointFields | NewPoint): Promise
   await call(['correct', ...args], fields)
 }
 
+// A series' id, like a project's, goes to the engine as an argument.
+const seriesKey = (id: string): string => projectId(String(id))
+const heading = (no: unknown): number => {
+  if (!Number.isInteger(no) || (no as number) < 1) throw new Error('unknown heading')
+  return no as number
+}
+/** Only the fields the engine takes, each of its type: the window's object is not passed on as it is. */
+function headingFields(f: HeadingFields): HeadingFields {
+  const out: HeadingFields = {}
+  if (f?.no !== undefined) out.no = heading(f.no)
+  if (f?.name !== undefined) out.name = words(f.name, 'Namn')
+  if (f?.hint !== undefined) out.hint = f.hint === null ? null : String(f.hint).replace(/\s+/g, ' ').trim() || null
+  if (f?.aside !== undefined) out.aside = Boolean(f.aside)
+  return out
+}
+function agendaPlan(p: AgendaPlan): AgendaPlan {
+  return {
+    skip: (Array.isArray(p?.skip) ? p.skip : []).map(heading),
+    items: (Array.isArray(p?.items) ? p.items : []).map((x) => ({ heading: heading(x?.heading), text: words(x?.text, 'Punkten') }))
+  }
+}
+
 function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => void): { [K in Exclude<keyof Api, 'onProgress' | 'onModels' | 'onCommand' | 'onRecording' | 'onJob' | 'onChanged' | 'onRecordCommand' | 'platform'>]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> } {
   return {
     projects: () => call<{ folder: string; projects: Project[] }>(['projects']),
@@ -156,6 +179,9 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
     },
 
     startSeries: (projectId, name) => call<SeriesRef>(['series', 'start', projectId], { name }),
+
+    headingSet: (id, series, fields) => call<Heading>(['series', 'heading', projectId(id), seriesKey(series)], headingFields(fields)),
+    agendaPlan: (id, series, plan) => call<AgendaPlan>(['series', 'plan', projectId(id), seriesKey(series)], agendaPlan(plan)),
 
     async pickRecording() {
       const win = BrowserWindow.getFocusedWindow()
@@ -203,6 +229,8 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
         }
         if (!job.seriesId) return { dir, protocolError: null } // no series to number it in: the transcript is what there is
         try {
+          // recorded with the agenda: the meeting is the series' next, written against the agenda its window showed
+          if (!mine && job.agenda) await call(['series', 'take', projectId(job.projectId), seriesKey(job.seriesId), dir], agendaPlan(job.agenda))
           await write(dir)
           return { dir, protocolError: null }
         } catch (e) {

@@ -147,7 +147,11 @@
       if (problem) return // what could not be saved is said above; the file that was written stays
       try {
         const file = await window.api.recordingStop(id)
-        await window.api.recordDone({ projectId: project.id, seriesId: series.id, file, title, marks: { headings: $state.snapshot(pressed), marks: $state.snapshot(marks) } })
+        // The agenda this window showed goes with the recording: its protocol is written against it, not a later one.
+        const shown = agenda
+          ? { skip: (agenda.left ?? []).map((h) => h.no), items: agenda.headings.flatMap((h) => (h.items ?? []).map((text) => ({ heading: h.no, text }))) }
+          : undefined
+        await window.api.recordDone({ projectId: project.id, seriesId: series.id, file, title, marks: { headings: $state.snapshot(pressed), marks: $state.snapshot(marks) }, agenda: shown })
       } catch (e) {
         problem = failure(e)
       }
@@ -272,6 +276,11 @@
               <button class="quiet" aria-expanded={all} onclick={() => (all = !all)}>{all ? 'Dölj rubrikerna' : 'Alla rubriker'}</button>
             </p>
             <p class="cur">{#if !heading}<span class="muted">Ingen rubrik än</span>{/if}{#if heading}<strong>{heading.no}. {heading.name}</strong>{#if at(heading.no) !== undefined}<span class="muted">sedan {clock(at(heading.no)!)}</span>{/if}{/if}</p>
+            {#if heading?.items?.length}
+              <ul class="planned" aria-label="Planerat under {heading.name}">
+                {#each heading.items as item, i (i)}<li>{item}</li>{/each}
+              </ul>
+            {/if}
             {#if next}
               <button class="next" disabled={phase === 'saving' || phase === 'idle'} onclick={() => press(next.no)}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3.5 13.5h9" /></svg>
@@ -288,6 +297,11 @@
                       <span class="grow">{h.name}{#if h.open.length}<span class="small muted"> · {h.open.length === 1 ? '1 öppen punkt' : `${h.open.length} öppna punkter`}</span>{/if}</span>
                       {#if at(h.no) !== undefined}<span class="mono small muted">{clock(at(h.no)!)}</span>{/if}
                     </button>
+                    {#if h.items?.length}
+                      <ul class="planned under" aria-label="Planerat under {h.name}">
+                        {#each h.items as item, i (i)}<li>{item}</li>{/each}
+                      </ul>
+                    {/if}
                   </li>
                 {/each}
               </ol>
@@ -392,6 +406,9 @@
   .heading:hover:not(:disabled) { background: rgb(0 0 0 / 0.05); }
   .heading.current { background: var(--coral-100); font-weight: 600; }
   .no { flex: 0 0 18px; text-align: right; color: var(--ink-500); }
+  .planned { margin: 4px 0 0; padding-left: 18px; color: var(--ink-700); font-size: var(--ui-small); }
+  .planned li { list-style: disc; line-height: 1.4; }
+  .planned.under { margin: 0 0 4px 34px; }
   .foot { display: flex; gap: 8px; margin-top: 12px; }
   .foot .btn { flex: 1 1 0; min-height: 32px; height: 32px; padding: 0 8px; }
   .go { width: 9px; height: 9px; border-radius: 50%; background: #fff; }
