@@ -3,6 +3,7 @@
   // form, on Windows the pages down the left side and each page a list of rows (lib/Row.svelte, settings.css). Each
   // change is kept as it is made; there is no Save.
   import type { ModelRow, Settings, StommenState } from '../../../shared/types'
+  import type { UpdateState } from '../../../shared/update'
   import Glyph from '../lib/Glyph.svelte'
   import Icon from '../lib/Icon.svelte'
   import Microphone from '../lib/Microphone.svelte'
@@ -46,6 +47,10 @@
   let problem = $state('')
   let where = $state('')
   let licences = $state<ModelRow[]>([])
+  // A newer version, when the app has found one: Om Byggmöte names it also after Inte nu.
+  let update = $state<UpdateState | null>(null)
+  void window.api.updateState().then((u) => (update = u)).catch(() => {})
+  $effect(() => window.api.onUpdate((u) => (update = u)))
   const title = $derived(TABS.find((t) => t.id === tab)!.name)
   $effect(() => shown(title))
 
@@ -132,6 +137,8 @@
     <Row label="Stommen" icon="stommen" desc={stommen?.connected ? `Kopplad som ${stommen.user}.` : 'Inte kopplad. Projekt och personer ligger på den här datorn.'}>
       <button class="btn" onclick={() => (tab = 'stommen')}>{stommen?.connected ? 'Hantera kopplingen' : 'Koppla till Stommen'}</button>
     </Row>
+    <Row label="Uppdateringar" title="Leta efter nya versioner" icon="refresh" desc="Byggmöte frågar GitHub när appen startar och en gång om dagen om det finns en ny version. Inget om dig eller dina möten skickas med. Appen installerar inget själv."
+      toggle={{ checked: settings.updates, set: (updates) => set({ updates }) }} />
     <Row label="Introduktion" title="Introduktionen" icon="intro" desc="Gå igenom stegen från första start igen: namn, mikrofon, modeller och Stommen. Inget du har sparat tas bort.">
       <button class="btn" onclick={intro}>Visa introduktionen</button>
     </Row>
@@ -166,6 +173,13 @@
       <div class="tx"><span class="t">Byggmöte</span><span class="d">Spelar in byggmöten, skriver utskriften och protokollet på den här datorn, och skickar det du godkänner vidare till Stommen.</span></div>
       {#if version}<div class="ctl muted">Version {version}</div>{/if}
     </div>
+    {#if update?.newer}
+      <div class="srow">
+        <span class="ic"><Glyph name="refresh" /></span>
+        <div class="tx"><span class="t">Byggmöte {update.newer.version} finns</span><span class="d">Hämta den nya versionen och installera den över den gamla, eller be IT göra det.</span></div>
+        <div class="ctl"><button class="btn" onclick={() => window.api.updateOpen()}>Hämta</button></div>
+      </div>
+    {/if}
     <div class="exp">
       <div class="srow"><span class="ic"><Glyph name="models" /></span><div class="tx"><span class="t">Modeller</span><span class="d">Villkoren i sin helhet finns i NOTICE.md i appens mapp.</span></div></div>
       {#each licences as m (m.id)}

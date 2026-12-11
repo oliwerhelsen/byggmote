@@ -16,7 +16,7 @@ PDF:en, som ett utkast i personens eget konto.
 
 | Vad | Var | Innehåll |
 | --- | --- | --- |
-| Appens inställningar | Appens egen mapp (`userData`, för en installerad app `Byggmote`): macOS `~/Library/Application Support/Byggmote`, Windows `%APPDATA%\Byggmote`, Linux `~/.config/Byggmote` | `settings.json`: namn, mikrofon, Känn igen röster av/på, starta vid inloggning, om första start är gjord. Ingen hemlighet. Slår personen på "starta vid inloggning" registrerar en installerad app sig som inloggningsobjekt i operativsystemet (Windows och Mac; på Linux gör appen inget). |
+| Appens inställningar | Appens egen mapp (`userData`, för en installerad app `Byggmote`): macOS `~/Library/Application Support/Byggmote`, Windows `%APPDATA%\Byggmote`, Linux `~/.config/Byggmote` | `settings.json`: namn, mikrofon, Känn igen röster av/på, starta vid inloggning, Leta efter nya versioner av/på och den version personen svarade Inte nu på, om första start är gjord. Ingen hemlighet. Slår personen på "starta vid inloggning" registrerar en installerad app sig som inloggningsobjekt i operativsystemet (Windows och Mac; på Linux gör appen inget). |
 | Stommen-anslutningen | Samma mapp, `stommen.json` (rättighet 0600) | Stommens adress, personens namn och organisationens namn, tid för senaste hämtning och sessionstoken. Token är krypterad med operativsystemets nyckelring (macOS Nyckelring, Windows DPAPI, Linux libsecret). Finns ingen nyckelring, eller är den Linux-reservens fasta nyckel, sparas ingen token: den lever tills appen stängs. Lösenordet sparas aldrig. |
 | Kunskapsbasen | `Dokument/Byggmöte` (eller mappen personen väljer; pekaren ligger i `~/.config/byggmote/byggmote.json`, Linux `$XDG_CONFIG_HOME/byggmote`) | `areas.json` (projekt), `people.json` (namn, e-post, kopplingar till Stommen), `learning.json`, och en mapp per möte: `meeting.json` (talare, transkript, och röstavtryck när Känn igen röster är på), `transcript.txt`, `audio.m4a`, `protocol.json`, `protocol.md`, `marks.json` (vad som markerades under inspelningen). Okrypterat, med filsystemets rättigheter. Kan ligga i en delad mapp (OneDrive, Teams) om personen väljer det. |
 | Sparad Word- eller PDF-fil | Den sökväg personen väljer i dialogen | Protokollet, med projektets logotyp och sidhuvud. Skrivs bara när personen sparar; appen håller ingen kopia. |
@@ -34,11 +34,12 @@ PDF:en, som ett utkast i personens eget konto.
 | Stommen, `GET /api/mobile/v1/projects/<id>/minutes` | När ett skickat protokoll öppnas, och på begäran | Ingenting skickas utom token. Svaret säger om protokollet är justerat där, när och av vem. |
 | Stommen, `POST /api/mobile/v1/projects/<id>/minutes` | Bara när personen trycker Skicka och godkänner listan, och inga kontroller återstår | Möteserie och möte (nummer, datum, längd), deltagare (namn, roll), rubriker, protokolltexten, och per punkt: nummer, rubrik, typ, text, roll, datum, öppen, hur många sekunder in i inspelningen den sades, **raden som sades där** och **vem som sa den**, om den skrevs av modellen, ändrades eller lades till av en person, bekräftade belopp. |
 | `huggingface.co` (och Hugging Faces egna nedladdningsadresser, som de byter vid behov) | Bara när modeller hämtas: "Modeller" i första start och Inställningar, eller när ett möte körs och en tal- eller talarmodell saknas. Protokollmodellen hämtas aldrig av en körning. | Förfrågan om en fast commit av ett repo, och filerna. Inget om personen eller mötet. Använder operativsystemets certifikatlager, så en TLS-inspektion i företaget fungerar. |
-| Systemets webbläsare | Personen klickar en https-länk i fönstret | Ingenting från appen. |
+| GitHub, `GET https://api.github.com/repos/oliwerhelsen/byggmote/releases` | När appen startar och sedan en gång om dygnet medan den är igång, så länge Leta efter nya versioner är på (standard). En utvecklingskörning frågar aldrig. | Ingenting om personen eller mötena: en vanlig GET med rubrikerna `Accept` och `User-Agent: Byggmote/<version>`, utan kakor. Går genom Electrons `net`, så datorns proxy och certifikatlager gäller. Svaret är repots publika releaser; appen tar den högsta publicerade versionen `vX.Y.Z` (inte förhandsversioner eller modellreleaser) och jämför med sin egen. Inget svar, ett fel eller en hastighetsgräns syns inte. |
+| Systemets webbläsare | Personen klickar en https-länk i fönstret, eller Hämta vid en ny version (bara en sida under `https://github.com/oliwerhelsen/byggmote/releases/`, den GitHub angav för releasen) | Ingenting från appen. |
 | Personens eget e-postprogram | Bara när personen trycker på "Skicka per e-post", väljer mottagare och öppnar mejlet | Ett nytt mejl, inte skickat, med mottagarna, ämnet, texten och protokollet som PDF. E-postprogrammet visar det; det går ut bara om personen trycker på skicka där, genom sitt eget e-postkonto, men programmet kan först spara det som utkast i det kontot (Outlook sparar medan man skriver, Mail kan spara utkast på IMAP-servern). Byggmöte har inget e-postkonto, lösenord, SMTP eller e-posttjänst. |
 
 Inget annat går ut från Byggmötes egen kod. Fönstret kan inte kalla ut (`Content-Security-Policy: connect-src 'self'`), laddar inga teckensnitt eller
-skript utifrån, och appen har ingen uppdateringsfunktion, ingen kraschrapportering och ingen analys (sökt i koden).
+skript utifrån, och appen installerar inga uppdateringar, har ingen kraschrapportering och ingen analys (sökt i koden). Den frågar bara GitHub om det finns en nyare version (se Uppdatering).
 Språkmodellens server lyssnar bara på `127.0.0.1`, med en nyckel per körning, `--offline`, och förbigår datorns proxy.
 
 **Telemetri.** Ingen. Byggmöte skickar ingen användningsstatistik någonstans. pyannote-audio 4.0.7 (Mac) skulle
@@ -80,7 +81,13 @@ inte stämmer med koden, och CI kör den. CI gör också en programvarulista (SB
 
 ## Uppdatering
 
-Appen uppdaterar sig inte. IT installerar en ny version (tyst: Windows `/S /allusers`, Linux `apt install`, Mac kopiera från
+Appen uppdaterar sig inte och hämtar ingen ny version. Den säger bara till när det finns en: när den startar och sedan en gång om
+dygnet frågar den GitHub om repots releaser, och finns en högre version än den installerade visar den en diskret rad (Macens
+sidopanel, Windows statusfält) med versionen, Hämta, som öppnar releasens sida i webbläsaren, och Inte nu, som döljer raden tills
+en ännu nyare version kommer. Om Byggmöte visar samma. Vill IT stänga av det: slå av Inställningar, Allmänt, "Leta efter nya
+versioner" (då görs ingen förfrågan alls), eller blockera `api.github.com`. Appen fungerar likadant utan.
+
+IT installerar en ny version (tyst: Windows `/S /allusers`, Linux `apt install`, Mac kopiera från
 diskavbilden; kommandona står i `README.md`). En avinstallation tar bara bort programmet, inte möten, inställningar eller modeller. Modellerna byts bara när en ny version ändrar commiten i
 `models.py`, och hämtas då vid nästa användning.
 

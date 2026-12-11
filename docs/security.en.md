@@ -16,7 +16,7 @@ may keep the unsent mail, with the PDF, as a draft in the person's own account.
 
 | What | Where | Contents |
 | --- | --- | --- |
-| The app's settings | The app's own folder (`userData`, for an installed app `Byggmote`): macOS `~/Library/Application Support/Byggmote`, Windows `%APPDATA%\Byggmote`, Linux `~/.config/Byggmote` | `settings.json`: name, microphone, Recognise Voices on/off, open at login, whether first run is done. No secret. If the person turns on "open at login", an installed app registers itself as a login item with the operating system (Windows and Mac; on Linux the app does nothing). |
+| The app's settings | The app's own folder (`userData`, for an installed app `Byggmote`): macOS `~/Library/Application Support/Byggmote`, Windows `%APPDATA%\Byggmote`, Linux `~/.config/Byggmote` | `settings.json`: name, microphone, Recognise Voices on/off, open at login, Leta efter nya versioner (look for new versions) on/off and the version the person said Inte nu (not now) to, whether first run is done. No secret. If the person turns on "open at login", an installed app registers itself as a login item with the operating system (Windows and Mac; on Linux the app does nothing). |
 | The Stommen connection | Same folder, `stommen.json` (mode 0600) | Stommen's address, the person's and the organization's name, time of the last fetch, and the session token. The token is encrypted with the operating system's keychain (macOS Keychain, Windows DPAPI, Linux libsecret). Where there is no keychain, or only Linux's fixed-key fallback, no token is saved: it lives until the app quits. The password is never kept. |
 | The knowledge base | `Documents/Byggmöte` (or the folder the person chooses; the pointer is `~/.config/byggmote/byggmote.json`, Linux `$XDG_CONFIG_HOME/byggmote`) | `areas.json` (projects), `people.json` (names, e-mail, links to Stommen), `learning.json`, and a folder per meeting: `meeting.json` (speakers, transcript, and voice prints when Recognise Voices is on), `transcript.txt`, `audio.m4a`, `protocol.json`, `protocol.md`, `marks.json` (what was marked during recording). Not encrypted, protected by the file system's permissions. Can be a shared folder (OneDrive, Teams) if the person chooses so. |
 | A saved Word or PDF file | The path the person chooses in the dialog | The protocol, with the project's logo and header. Written only when the person saves; the app keeps no copy. |
@@ -34,11 +34,12 @@ may keep the unsent mail, with the PDF, as a draft in the person's own account.
 | Stommen, `GET /api/mobile/v1/projects/<id>/minutes` | When a sent protocol is opened, and on request | Nothing is sent but the token. The answer says whether the protocol is justerat there, when and by whom. |
 | Stommen, `POST /api/mobile/v1/projects/<id>/minutes` | Only when the person presses Send and approves the list, and no check is left | Meeting series and meeting (number, date, length), attendees (name, role), headings, the protocol text, and per point: number, heading, kind, text, role, date, open, how many seconds into the recording it was said, **the line said there** and **who said it**, whether the model wrote it, a person changed it or added it, confirmed amounts. |
 | `huggingface.co` (and Hugging Face's own download addresses, which they change as needed) | Only when models are fetched: "Modeller" in first run and Settings, or when a meeting is run and a speech or speaker model is missing. A run never fetches the protocol model. | A request for a fixed commit of a repo, and its files. Nothing about the person or the meeting. Uses the operating system's certificate store, so a company's TLS inspection works. |
-| The system browser | The person clicks an https link in the window | Nothing from the app. |
+| GitHub, `GET https://api.github.com/repos/oliwerhelsen/byggmote/releases` | When the app starts and then once a day while it runs, as long as Leta efter nya versioner is on (the default). A development run never asks. | Nothing about the person or the meetings: a plain GET with the headers `Accept` and `User-Agent: Byggmote/<version>`, no cookies. Through Electron's `net`, so the computer's proxy and certificate store apply. The answer is the repo's public releases; the app takes the highest published `vX.Y.Z` version (not prereleases or model releases) and compares it with its own. No answer, an error or a rate limit shows nothing. |
+| The system browser | The person clicks an https link in the window, or Hämta at a new version (only a page under `https://github.com/oliwerhelsen/byggmote/releases/`, the one GitHub gave for the release) | Nothing from the app. |
 | The person's own mail program | Only when the person presses "Skicka per e-post", picks the recipients and opens the mail | A new mail, unsent, with the recipients, the subject, the text and the protocol as a PDF. The mail program shows it; it goes out only if the person presses send there, through their own mail account, though the program may save it as a draft in that account first (Outlook saves as it goes, Mail can keep drafts on the IMAP server). Byggmöte has no mail account, password, SMTP or mail service. |
 
 Nothing else goes out from Byggmöte's own code. The window cannot call out (`Content-Security-Policy: connect-src 'self'`), loads no fonts or scripts
-from outside, and the app has no updater, no crash reporting and no analytics (searched in the code). The language
+from outside, and the app installs no updates, has no crash reporting and no analytics (searched in the code). It only asks GitHub whether a newer version is out (see Updating). The language
 model's server listens on `127.0.0.1` only, with a key made per run, `--offline`, and bypasses the computer's proxy.
 
 **Telemetry.** None. Byggmöte sends no usage statistics anywhere. pyannote-audio 4.0.7 (Mac) would send its own to
@@ -80,7 +81,13 @@ built by `release.yml` as a draft release). It has every locked package and the 
 
 ## Updating
 
-The app does not update itself. IT installs a new version (silently: Windows `/S /allusers`, Linux `apt install`, Mac copy from
+The app does not update itself and downloads no new version. It only says when there is one: when it starts and then once a
+day it asks GitHub for the repo's releases, and when one is higher than the installed version it shows a quiet line (the Mac's
+sidebar, Windows' status bar) with the version, Hämta (get), which opens the release's page in the browser, and Inte nu (not
+now), which hides the line until a still newer version comes. Om Byggmöte shows the same. For IT to turn it off: Settings,
+General, "Leta efter nya versioner" (then no request is made at all), or block `api.github.com`. The app works the same without it.
+
+IT installs a new version (silently: Windows `/S /allusers`, Linux `apt install`, Mac copy from
 the disk image; the commands are in `README.md`). An uninstall removes the program only, not meetings, settings or models. A model changes only when a new version changes its commit
 in `models.py`, and it is then fetched at next use.
 
