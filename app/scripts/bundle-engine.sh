@@ -42,6 +42,11 @@ fetch() {
   fi
 }
 
+# unpack ZIP DIR. Git Bash on GitHub's Windows runners no longer has unzip; 7-Zip is on that image.
+unpack() {
+  if command -v unzip >/dev/null; then unzip -q -o "$1" -d "$2"; else 7z x -y -bd -o"$2" "$1" >/dev/null; fi
+}
+
 rm -rf "$OUT"
 mkdir -p "$OUT/bin" "$OUT/licenses" "$DL"
 
@@ -63,7 +68,7 @@ uv pip install --python "$PY" --break-system-packages --link-mode copy --compile
 case "$OS" in
   windows)
     fetch "$FFMPEG_BTBN/$FFMPEG_BTBN_NAME-win64-lgpl-9.0.zip" ffmpeg-win.zip 4eac755f025785c71ae3fc3fe7b531d59bc058de8f3173917f043f7f31e4aa97
-    unzip -q -o "$DL/ffmpeg-win.zip" -d "$DL"
+    unpack "$DL/ffmpeg-win.zip" "$DL"
     cp "$DL/$FFMPEG_BTBN_NAME-win64-lgpl-9.0/bin/"{ffmpeg,ffprobe}.exe "$OUT/bin/"
     cp "$DL/$FFMPEG_BTBN_NAME-win64-lgpl-9.0/LICENSE.txt" "$OUT/licenses/ffmpeg.txt"
     ;;
@@ -76,8 +81,8 @@ case "$OS" in
   mac)
     fetch "$FFMPEG_MAC/ffmpeg.zip" ffmpeg-mac.zip 1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1
     fetch "$FFMPEG_MAC/ffprobe.zip" ffprobe-mac.zip 6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd
-    unzip -q -o "$DL/ffmpeg-mac.zip" -d "$OUT/bin"
-    unzip -q -o "$DL/ffprobe-mac.zip" -d "$OUT/bin"
+    unpack "$DL/ffmpeg-mac.zip" "$OUT/bin"
+    unpack "$DL/ffprobe-mac.zip" "$OUT/bin"
     printf 'ffmpeg and ffprobe built by Martin Riedl (https://ffmpeg.martin-riedl.de), GPL 3.0.\nSource: https://ffmpeg.org/download.html\n' >"$OUT/licenses/ffmpeg.txt"
     ;;
 esac
@@ -86,7 +91,7 @@ esac
 case "$OS" in
   windows)
     fetch "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-win-cpu-x64.zip" llama-win.zip e895687489ceed01770fd5101ac377ad77ed41b5b2b7dafc8e1e1bfca613ba62
-    mkdir -p "$OUT/bin/llama" && unzip -q -o "$DL/llama-win.zip" -d "$OUT/bin/llama"
+    mkdir -p "$OUT/bin/llama" && unpack "$DL/llama-win.zip" "$OUT/bin/llama"
     ;;
   linux)
     fetch "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-ubuntu-x64.tar.gz" llama-linux.tar.gz 1d3496a307edd845e206e7265c132f4229a9fdcd2113da677819b18bebf5abbd

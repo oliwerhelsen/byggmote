@@ -66,6 +66,7 @@ jobs:
           key: model-${{ env.MODEL_SHA256 }}-${{ runner.os }}
 
       # Relative paths only: a Windows path in a checksum line reads as an escape.
+      # Git Bash on the Windows runner no longer has unzip; 7-Zip is on that image.
       - name: Fetch llama.cpp and the small model
         run: |
           mkdir -p "bin/llama-$LLAMA" bin/model
@@ -73,7 +74,7 @@ jobs:
           curl -sSfL -o "${{ matrix.build }}" "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/${{ matrix.build }}"
           echo "${{ matrix.sha256 }}  ${{ matrix.build }}" | sha256sum -c -
           case "${{ matrix.build }}" in
-            *.zip) unzip -q "${{ matrix.build }}" -d "llama-$LLAMA" ;;
+            *.zip) if command -v unzip > /dev/null; then unzip -q "${{ matrix.build }}" -d "llama-$LLAMA"; else 7z x -y -bd -o"llama-$LLAMA" "${{ matrix.build }}" > /dev/null; fi ;;
             *) tar -xzf "${{ matrix.build }}" -C "llama-$LLAMA" ;;
           esac
           cd model
