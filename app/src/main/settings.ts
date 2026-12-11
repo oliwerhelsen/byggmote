@@ -7,7 +7,7 @@ import { VALID } from '../shared/keys'
 import type { Settings } from '../shared/types'
 
 // The tests have no first run to click through: BYGGMOTE_SETUP=1 starts them set up.
-const fresh = (): Settings => ({ setUp: process.env['BYGGMOTE_SETUP'] === '1', name: '', voices: true, openAtLogin: false, microphone: '', shortcuts: {} })
+const fresh = (): Settings => ({ setUp: process.env['BYGGMOTE_SETUP'] === '1', name: '', voices: true, openAtLogin: false, microphone: '', shortcuts: {}, updates: true, skipped: '' })
 const file = (): string => join(app.getPath('userData'), 'settings.json')
 
 export async function read(): Promise<Settings> {
@@ -20,6 +20,8 @@ export async function read(): Promise<Settings> {
       voices: typeof got.voices === 'boolean' ? got.voices : d.voices,
       openAtLogin: typeof got.openAtLogin === 'boolean' ? got.openAtLogin : d.openAtLogin,
       microphone: typeof got.microphone === 'string' ? got.microphone : d.microphone,
+      updates: typeof got.updates === 'boolean' ? got.updates : d.updates,
+      skipped: typeof got.skipped === 'string' ? got.skipped : d.skipped,
       shortcuts: Object.fromEntries((['pause', 'next', 'mark'] as const).flatMap((k) => (VALID.test(String(got.shortcuts?.[k] ?? '')) ? [[k, got.shortcuts![k]]] : [])))
     }
   } catch {

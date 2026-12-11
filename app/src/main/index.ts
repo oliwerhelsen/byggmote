@@ -13,6 +13,7 @@ import * as stommen from './stommen'
 import { buildMenu, setMenuState } from './menu'
 import * as rec from './recording'
 import * as mailer from './mail'
+import * as update from './update'
 import { addressLine, attachmentName, isAddress, way, type Mail } from '../shared/mail'
 
 // The tests give the app a folder of its own for what it keeps, so a run never reads or writes the person's.
@@ -155,7 +156,7 @@ function agendaPlan(p: AgendaPlan): AgendaPlan {
   }
 }
 
-function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => void): { [K in Exclude<keyof Api, 'onProgress' | 'onModels' | 'onCommand' | 'onRecording' | 'onJob' | 'onChanged' | 'onRecordCommand' | 'platform'>]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> } {
+function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => void): { [K in Exclude<keyof Api, 'onProgress' | 'onModels' | 'onCommand' | 'onRecording' | 'onJob' | 'onChanged' | 'onRecordCommand' | 'onUpdate' | 'platform'>]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> } {
   return {
     projects: () => call<{ folder: string; projects: Project[] }>(['projects']),
 
@@ -407,6 +408,10 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
         if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: patch.openAtLogin }) // a dev run would register Electron itself
         next.openAtLogin = patch.openAtLogin
       }
+      if (typeof patch.updates === 'boolean' && patch.updates !== cur.updates) {
+        next.updates = patch.updates
+        watchUpdates(next.updates) // off: no request at all, and what was found is forgotten; on: look now
+      }
       if (typeof patch.microphone === 'string') next.microphone = patch.microphone.slice(0, 500)
       if (patch.shortcuts && typeof patch.shortcuts === 'object') {
         const wanted = { ...cur.shortcuts }
@@ -504,12 +509,29 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
       settingsWindow?.webContents.setIgnoreMenuShortcuts(Boolean(on))
       rec.listen(Boolean(on))
     },
+    updateState: async () => update.state((await kept.read()).skipped),
+    updateOpen: () => update.open(),
+    async updateDismiss() {
+      const s = await kept.read()
+      const now = update.state(s.skipped)
+      if (now.newer) await kept.write({ ...s, skipped: now.newer.version })
+      const after = update.state(now.newer?.version ?? s.skipped)
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('update', after)
+      return after
+    },
     async settingsFit(height) {
       const h = Math.round(Number(height))
       if (!settingsWindow || !macLook || !(h >= 120 && h <= 2000)) return
       settingsWindow.setContentSize(MAC_WIDTH, h, settingsWindow.isVisible())
     }
   }
+}
+
+/** Looks for a newer version, or stops, and tells every window what was found (the notice, Om Byggmöte). */
+function watchUpdates(on: boolean): void {
+  update.watch(on, () => void kept.read().then((s) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('update', update.state(s.skipped))
+  }))
 }
 
 let settingsWindow: BrowserWindow | null = null
@@ -563,7 +585,7 @@ function openSettings(tab: string): void {
           // The title is drawn in the window, over the toolbar of panes, with the three buttons where a title bar has them.
           ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}) }
       : { width: 860, height: 600, minWidth: 720, minHeight: 480, title: 'Inställningar', backgroundColor: '#f3f3f5' },
-    `settings=${tab}&v=${app.getVersion()}`
+    `settings=${tab}&v=${update.installed()}`
   ))
   win.on('closed', () => {
     settingsWindow = null
@@ -574,7 +596,7 @@ function openSettings(tab: string): void {
 /** Om Byggmöte on the Mac: a small window of the app's own, with what the Om page says on Windows. */
 function openAbout(): void {
   if (aboutWindow) return aboutWindow.focus()
-  aboutWindow = small({ width: 440, height: 448, useContentSize: true, resizable: false, minimizable: false, title: 'Om Byggmöte', backgroundColor: '#f3f2f6' }, `about&v=${app.getVersion()}`)
+  aboutWindow = small({ width: 440, height: 448, useContentSize: true, resizable: false, minimizable: false, title: 'Om Byggmöte', backgroundColor: '#f3f2f6' }, `about&v=${update.installed()}`)
   aboutWindow.on('closed', () => (aboutWindow = null))
 }
 
@@ -629,6 +651,7 @@ void app.whenReady().then(async () => {
     for (const w of mainWindows()) w.webContents.send('recording', s)
   }, () => buildMenu())
   open()
+  watchUpdates((await kept.read()).updates)
   app.on('activate', () => {
     if (!mainWindows().length) open()
   })

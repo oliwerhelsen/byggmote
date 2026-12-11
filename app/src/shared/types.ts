@@ -1,6 +1,7 @@
 // What the engine's read commands give (engine/src/byggmote/overview.py, series.py, protocol.py) and what the
 // window may ask the main process for. One file, so the two sides cannot drift apart.
 import type { Mail, MailOpened } from './mail'
+import type { UpdateState } from './update'
 
 /** `email`: the person's address when it is known (from Stommen's Kontakt, or typed in here), to mail the protocol to. */
 export type Person = { id: string; name: string; role?: string; email?: string }
@@ -138,8 +139,9 @@ export type StommenState = { server: string; connected: boolean; user: string; o
 /** What a fetch from Stommen brought: the Projekt, the Kontakter in them, and the Roller nobody holds. */
 export type StommenSync = { projects: number; people: number; vacant: number }
 
-/** What the person has set in the app itself, kept in the app's own folder. `setUp`: the first-run steps are done. */
-export type Settings = { setUp: boolean; name: string; voices: boolean; openAtLogin: boolean; microphone: string; shortcuts: Shortcuts }
+/** What the person has set in the app itself, kept in the app's own folder. `setUp`: the first-run steps are done.
+ * `updates`: Leta efter nya versioner. `skipped`: the newer version the person said Inte nu to. */
+export type Settings = { setUp: boolean; name: string; voices: boolean; openAtLogin: boolean; microphone: string; shortcuts: Shortcuts; updates: boolean; skipped: string }
 /** The person's own keys for the recording's shortcuts, as Electron writes a combination (`Control+Alt+P`). One that is
  * missing is the standard one (app/src/shared/keys.ts). `mark` is the first of the four marks: the others are 2 to 4. */
 export type Shortcuts = Partial<Record<'pause' | 'next' | 'mark', string>>
@@ -249,6 +251,12 @@ export interface Api {
   settingsFit(height: number): Promise<void>
   /** What the window can do now, so the application menu greys out the rest. */
   menuState(state: MenuState): Promise<void>
+  /** The version installed and a newer one, when the app has found one (app/src/main/update.ts). */
+  updateState(): Promise<UpdateState>
+  /** The newer version's release page, in the system browser. */
+  updateOpen(): Promise<void>
+  /** Inte nu: the notice is hidden until a higher version comes. */
+  updateDismiss(): Promise<UpdateState>
   onProgress(listener: (p: Progress) => void): () => void
   onModels(listener: (e: ModelEvent) => void): () => void
   /** A choice in the application menu, or its shortcut. */
@@ -261,6 +269,8 @@ export interface Api {
   onJob(listener: (job: Job) => void): () => void
   /** In the recording window: a choice in the menu, by the icon beside the clock, or a shortcut pressed in any program. */
   onRecordCommand(listener: (c: RecordCommand) => void): () => void
+  /** A newer version was found, or the person said Inte nu, or turned the looking off. */
+  onUpdate(listener: (s: UpdateState) => void): () => void
   /** The computer's kind (`process.platform`): the window keeps to its conventions. */
   platform: string
 }
@@ -300,3 +310,5 @@ export const CHANNELS = ['projects', 'meetings', 'agenda', 'meeting', 'audio', '
 export const MAIL_CHANNELS = ['mailOpen', 'mailSave', 'personEmail', 'clipboardWrite'] as const
 /** The agenda's changes, beside CHANNELS: the preload exposes both. */
 export const AGENDA_CHANNELS = ['headingSet', 'agendaPlan'] as const
+/** The calls of the newer-version notice (app/src/main/update.ts), beside the others. */
+export const UPDATE_CHANNELS = ['updateState', 'updateOpen', 'updateDismiss'] as const

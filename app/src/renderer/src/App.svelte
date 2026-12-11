@@ -1,5 +1,6 @@
 <script lang="ts">
   import { NO_DOC, type Agenda as Headings, type Command, type DocState, type Job, type MeetingRow, type Progress, type Project, type RecordCommand, type RecordStatus, type SeriesRef, type Settings as Kept, type StommenState } from '../../shared/types'
+  import type { UpdateState } from '../../shared/update'
   import Icon from './lib/Icon.svelte'
   import { accelerators, spell } from '../../shared/keys'
   import { brief, clock, count, failure, KINDS, overdue, shortDate, standing } from './lib/format'
@@ -49,12 +50,17 @@
     return () => { for (const e of on) window.removeEventListener(e, see) }
   })
   void window.api.settings().then((s) => (settings = s))
+  // A newer version, as the main process found it (app/src/main/update.ts). Not while a meeting is being recorded or saved.
+  let update = $state<UpdateState | null>(null)
+  void window.api.updateState().then((u) => (update = u)).catch(() => {})
+  $effect(() => window.api.onUpdate((u) => (update = u)))
 
   const project = $derived(projects.find((p) => p.id === chosen) ?? projects[0])
   // The views that are not about the chosen project's meetings.
   // The meeting being recorded in its own window, as that window says it stands. One at a time.
   let live = $state<RecordStatus | null>(null)
   $effect(() => window.api.onRecording((r) => (live = r)))
+  const news = $derived(update?.newer && !update.dismissed && !(live && live.phase !== 'idle') ? update.newer : null)
 
   async function load(): Promise<void> {
     try {
@@ -383,6 +389,16 @@
     <Icon name="gear" size={13} />
   </button>
 {/snippet}
+<!-- A newer version: the Mac's sidebar, over its foot, and Windows' status bar. Hämta opens its release page. -->
+{#snippet notice()}
+  {#if news}
+    <div class="news" role="status">
+      <span class="what">Byggmöte {news.version} finns.</span>
+      <button class="link" onclick={() => window.api.updateOpen()}>Hämta</button>
+      <button class="link" onclick={() => window.api.updateDismiss().then((u) => (update = u))}>Inte nu</button>
+    </div>
+  {/if}
+{/snippet}
 {#snippet lock()}
   <svg width="12" height="13" viewBox="0 0 12 13" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="5.5" width="8" height="6" rx="1.5" /><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" /></svg>
 {/snippet}
@@ -472,6 +488,7 @@
     </nav>
 
     {#if mac}
+      {@render notice()}
       <div class="foot">
         {@render standingWith()}
         <span class="grow"></span>
@@ -510,6 +527,7 @@
       <div id="status">{#each said as x (x)}<span>{x}</span>{/each}</div>
       {@render standingWith()}
       <span class="grow"></span>
+      {@render notice()}
       {@render gear()}
       <span class="promise">{@render lock()} Ljud och utskrift stannar på den här datorn</span>
     </footer>
@@ -629,6 +647,13 @@
   :global(:root[data-platform='mac']) .item.current :global(svg), :global(:root[data-platform='mac']) .item.current .n { color: #fff; }
   :global(:root[data-platform='mac']) .meeting.current .when, :global(:root[data-platform='mac']) .meeting.current .l2 { color: rgb(255 255 255 / 0.85); }
   .foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 14px 10px; border-top: 1px solid var(--rule); font-size: var(--ui-small); color: var(--ink-500); white-space: nowrap; }
+  .news { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--ui-small); color: var(--ink-700); white-space: nowrap; }
+  :global(:root[data-platform='mac']) .news { padding: 8px 14px; border-top: 1px solid var(--rule); }
+  .news .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .news .what::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--coral-700); vertical-align: 1px; }
+  .link { flex: none; padding: 0; border: 0; background: none; font: inherit; color: var(--coral-700); -webkit-app-region: no-drag; }
+  .link:hover { text-decoration: underline; }
+  .news .link + .link { color: var(--ink-500); }
   .with { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .promise { display: inline-flex; align-items: center; gap: 6px; flex: none; }
   .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-400); }

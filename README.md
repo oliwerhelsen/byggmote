@@ -19,7 +19,9 @@ meetings and their Roller, and its first mötesserie is started with it. A proto
 meeting's folder, and the window can save it as a file, copy its text, or send it by mail to the people at the
 meeting: a ready mail with the PDF opens in the person's own mail program, and they send it from there. Stommen is the thing to add later, from the
 Stommen view. A first run (name, microphone, models, Stommen) and Inställningar (name, where meetings are kept, microphone, Recognise Voices,
-open at login, models, licences) are in the app; the app keeps them in its own folder (`settings.json`). Still to build:
+open at login, look for new versions, models, licences) are in the app; the app keeps them in its own folder (`settings.json`).
+It says when a newer version is out: at start and once a day it reads the repo's public releases, and a quiet line (the Mac's
+sidebar, Windows' status bar) names the version and opens its release page; it installs nothing itself. Still to build:
 the phone recorder.
 
 Where the engine comes from and what the models' licences ask: `NOTICE.md`.
@@ -220,6 +222,17 @@ no also gets the fallback, with where to change it. On Windows a MAPI call that 
 the recipients, the mail that is built and the fallback: `BYGGMOTE_MAIL_OUT=<folder>` puts the mail there as
 `mail.json` with its PDF instead of in a mail program, and `BYGGMOTE_MAIL_PROGRAM=<name>` stands in for the
 computer's mail program (`Google Chrome` gives the webmail fallback).
+
+### A newer version
+
+At start and then once a day the main process reads `https://api.github.com/repos/oliwerhelsen/byggmote/releases`
+through Electron's `net` (`src/main/update.ts`), keeps the published, non-prerelease `vX.Y.Z` tags, and compares the
+highest with the installed version. A newer one is a quiet line in the Mac's sidebar, over its foot, or in Windows'
+status bar, never while a meeting is recorded or saved: Hämta opens the release's page, Inte nu keeps that version in
+`settings.json` and hides the line until a higher one comes. Om Byggmöte names it too. Inställningar, Allmänt, "Leta
+efter nya versioner" turns it off, and then nothing is asked. A dev run (version 0.1.0) never looks. `tests/update.spec.ts`
+never reaches GitHub: `BYGGMOTE_UPDATE_URL=<address>` points at a local answer and `BYGGMOTE_VERSION=<x.y.z>` names the
+version installed.
 
 ### Stommen
 
