@@ -2,7 +2,7 @@
 
 ASR adapter:     load(device); words(audio: float32 16 kHz mono, progress) -> [{w, s, e}]
 Diarize adapter: load(device); diarize(audio, min, max, progress) -> (turns [(s, e, label)], {label: vector})
-LLM adapter:     load(); summarize(prompt) -> text
+LLM adapter:     load(); summarize(prompt) -> text; session() -> ask(prompt, schema, limit) -> text, for several prompts
 """
 import errno
 import hashlib
@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import BACKEND, LOCAL_MODEL, WINDOWS, replace, short_error
+from . import BACKEND, LOCAL_MODEL, WINDOWS, Unfinished, replace, short_error
 from .media import SR
 
 ASR_DEVICE = "mlx" if BACKEND == "mlx" else "cpu"
@@ -682,14 +682,30 @@ class MlxLm:
         return self.tokenizer.apply_chat_template([{"role": "user", "content": prompt}], add_generation_prompt=True,
                                                   enable_thinking=False)
 
-    def _generate(self, ids: list[int]) -> str:
+    def _generate(self, ids: list[int], limit: int | None = None) -> str:
         from mlx_lm import stream_generate
-        out, r = [], None
-        for r in stream_generate(self.model, self.tokenizer, ids, max_tokens=self.MAX_OUT, prefill_step_size=self.STEP):
-            out.append(r.text)
+        text, r = "", None
+        for n, r in enumerate(stream_generate(self.model, self.tokenizer, ids, max_tokens=limit or self.MAX_OUT, prefill_step_size=self.STEP), 1):
+            text += r.text
+            if n % 64 == 0 and circling(text):  # greedy, it never leaves a loop: stop now, not at the limit minutes later
+                raise Unfinished(text)
         if not r or r.finish_reason != "stop":
-            raise RuntimeError("the answer did not finish")
-        return unfence("".join(out))
+            raise Unfinished(text)
+        return unfence(text)
+
+    @contextmanager
+    def session(self, ready=None):
+        """`ask(prompt, schema, limit)` for several prompts to the one loaded model, each answered in at most `limit`
+        tokens. An answer cut off is Unfinished, with what it got to. `schema` is not used, as in `summarize`."""
+        if ready:
+            ready()
+
+        def ask(prompt: str, schema: dict | None = None, limit: int | None = None) -> str:
+            ids = self._ids(prompt)
+            if len(ids) > self.MAX_IN:
+                raise ValueError(TOO_LONG)
+            return self._generate(ids, limit)
+        yield ask
 
     def summarize(self, prompt: str, schema: dict | None = None, ready=None) -> str:
         """`schema` is not used: mlx-lm cannot hold an answer to one, so the prompt asks for the form and the caller checks it.
@@ -728,6 +744,12 @@ def split(lines: list[str], k: int) -> list[str]:
         out[-1].append(line)
         done += len(line)
     return ["".join(p) for p in out]
+
+
+def circling(text: str, size: int = 240, back: int = 1200) -> bool:
+    """The answer's last `size` characters are already there, word for word, in the `back` before them: the model is
+    writing the same thing again. Two points of a protocol never share that much."""
+    return len(text) >= 2 * size and text[-size:] in text[-size - back:-size]
 
 
 def unfence(text: str) -> str:
@@ -836,28 +858,47 @@ class LlamaServer:
 
     def summarize(self, prompt: str, schema: dict | None = None, ready=None) -> str:
         """`ready` is called once the server has loaded the model, which is most of the wait before it writes."""
-        ctx = self._ctx(len(prompt.encode()) // 2)  # a first guess: two bytes a token is more than Swedish needs
-        while True:
-            with self._serve(ctx) as ask:
+        with self.session(ready) as ask:
+            return ask(prompt, schema)
+
+    @contextmanager
+    def session(self, ready=None):
+        """`ask(prompt, schema, limit)` for several prompts to one server, each answered in at most `limit` tokens. The
+        server is started for the first prompt, and again only for one that needs a bigger context. An answer cut off
+        is Unfinished, with what it got to."""
+        from contextlib import ExitStack
+        with ExitStack() as server:
+            ctx, post = 0, None
+
+            def start(size: int):
+                nonlocal ctx, post, ready
+                server.close()  # the one before, if any: two would hold the model twice
+                ctx, post = size, server.enter_context(self._serve(size))
                 if ready:
                     ready()
                     ready = None  # a second server for a bigger context is not a second start
-                n = len(ask("/tokenize", {"content": prompt})["tokens"])
+
+            def ask(prompt: str, schema: dict | None = None, limit: int | None = None) -> str:
+                if not ctx:
+                    start(self._ctx(len(prompt.encode()) // 2))  # a first guess: two bytes a token is more than Swedish needs
+                n = len(post("/tokenize", {"content": prompt})["tokens"])
                 if n > self.MAX_IN:
                     raise ValueError(TOO_LONG)
-                if self._ctx(n) <= ctx:
-                    return self._answer(ask, prompt, schema)
-            ctx = self._ctx(n)  # the guess was too small: once more with what the prompt needs
+                if self._ctx(n) > ctx:
+                    start(self._ctx(n))  # too small: once more with what the prompt needs
+                return self._answer(post, prompt, schema, limit)
+            yield ask
 
-    def _answer(self, ask, prompt: str, schema: dict | None) -> str:
-        body = {"messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": self.MAX_OUT, "stream": False,
+    def _answer(self, ask, prompt: str, schema: dict | None, limit: int | None = None) -> str:
+        body = {"messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": limit or self.MAX_OUT, "stream": False,
                 "chat_template_kwargs": {"enable_thinking": False}}
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}
         choice = ask("/v1/chat/completions", body, timeout=None)["choices"][0]
+        text = choice["message"].get("content") or ""
         if choice.get("finish_reason") != "stop":
-            raise RuntimeError("the answer did not finish")
-        return unfence(choice["message"].get("content") or "")
+            raise Unfinished(text)
+        return unfence(text)
 
 
 ADAPTERS = {"mlx": Mlx, "onnx": Onnx, "pyannote": Pyannote, "sherpa": Sherpa, "mlx-lm": MlxLm, "llama": LlamaServer}

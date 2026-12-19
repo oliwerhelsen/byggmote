@@ -840,6 +840,12 @@
                     {/each}
                   </section>
                 {/if}
+                {#if p.unread?.length}
+                  <p class="after meta" role="note">
+                    <strong>Modellen blev inte klar med hela utskriften.</strong>
+                    Läs utskriften från {p.unread.map(clock).join(' och från ')} och lägg till det som saknas i protokollet.
+                  </p>
+                {/if}
                 {#if p.dropped.length}
                   <details class="after">
                     <summary>{p.dropped.length === 1 ? 'Ett förslag från modellen togs inte med' : `${p.dropped.length} förslag från modellen togs inte med`}</summary>

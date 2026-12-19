@@ -30,6 +30,15 @@ class ArgError(ValueError):
     """A bad argument value: exit 2."""
 
 
+class Unfinished(RuntimeError):
+    """A language model's answer that was cut off, at its limit or because it went round in circles: `text` is what it
+    got to."""
+
+    def __init__(self, text: str = ""):
+        super().__init__("the answer did not finish")
+        self.text = text
+
+
 def replace(src: Path, dst: Path, tries: int = 5):
     """os.replace. On Windows it fails while another process has `dst` open (a sync client, an editor): try again."""
     for i in range(tries):

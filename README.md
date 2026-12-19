@@ -372,13 +372,21 @@ Two run the same model, Qwen3.5 9B, locally:
 
 - `qwen3.5-9b`: MLX, the Mac only, the default there.
 - `qwen3.5-9b-gguf`: GGUF on llama.cpp's `llama-server`, the default on Windows and Linux and a choice on the Mac
-  (`protocol --model qwen3.5-9b-gguf`). The engine starts the server for one answer and stops it: on 127.0.0.1 only,
+  (`protocol --model qwen3.5-9b-gguf`). The engine starts the server for one protocol and stops it: on 127.0.0.1 only,
   behind a key made for the run, never downloading. The server holds the answer to a JSON schema, so a heading, a
   kind, a Roll and an open point's number can only be ones there are.
 
 `llama-server` comes from [llama.cpp's releases](https://github.com/ggml-org/llama.cpp/releases), one build per
 platform. An app sets `BYGGMOTE_LLAMA_SERVER` to its own. A development checkout looks in `engine/bin/llama-*/`, then
 on the path. Fetch the model with `byggmote models download qwen3.5-9b-gguf` (5.7 GB).
+
+The local model reads a long meeting a part of the transcript at a time (about seven minutes of talk, `PART` in
+`protocol.py`), each part told where the one before ended, and the engine puts the answers together. Asked for an hour
+in one go, its answer ran to the limit, often writing the same point over and over, and after minutes of work there
+was no protocol. An answer that is cut off keeps its whole points and the reading goes on after the last of them. A
+few lines that still do not finish are named in `protocol.json` (`unread`, the second they start at), and the
+protocol's page says where to read. `protocol --events` says how far it has read after each part, which is the bar
+the app shows.
 
 `protocol --prompt` prints the prompt and the schema, and `protocol --answer` takes any model's answer on stdin, so
 the checks above apply whichever model wrote it.

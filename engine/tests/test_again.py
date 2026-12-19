@@ -1,5 +1,6 @@
 """Writing a protocol with the app watching, and transcribing a meeting again (once the right models are there)."""
 import json
+from contextlib import contextmanager
 
 from byggmote import cli, meeting, models, protocol
 
@@ -15,9 +16,10 @@ class Model:
     def load(self):
         pass
 
-    def summarize(self, prompt, schema=None, ready=None):
+    @contextmanager
+    def session(self, ready=None):
         ready()
-        return json.dumps({"points": [point()], "carried": []})
+        yield lambda prompt, schema=None, limit=None: json.dumps({"points": [point()], "carried": []})
 
 
 def test_the_protocol_says_where_the_model_is_then_what_it_wrote(project, held, capsys, monkeypatch):
@@ -27,9 +29,9 @@ def test_the_protocol_says_where_the_model_is_then_what_it_wrote(project, held, 
     monkeypatch.setattr(models, "adapter", Model)
     assert cli.main(["protocol", str(d), "--series", project[1], "--events"]) == 0
     lines = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
-    assert [x["event"] for x in lines] == ["step", "step", "done"]
-    assert [x["step"] for x in lines[:2]] == ["load", "write"]
-    assert lines[2]["points"] == 1 and protocol.load(d)
+    assert [x["event"] for x in lines] == ["step", "step", "progress", "done"]
+    assert [x["step"] for x in lines[:2]] == ["load", "write"] and lines[2]["fraction"] == 1
+    assert lines[3]["points"] == 1 and protocol.load(d)
 
 
 def test_a_meeting_transcribed_again_keeps_its_transcript_when_that_fails(project, held, capsys):

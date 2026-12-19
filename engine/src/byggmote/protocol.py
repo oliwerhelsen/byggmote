@@ -4,14 +4,17 @@ The model proposes, this module decides what is shown. A point is kept only when
 then it points at the line where that is said: no source, nothing shown. The numbers (<meeting>.<heading>.<n>) are
 set here, never by the model, and a point an earlier meeting left open follows along under its own number until a
 meeting closes it. An amount always carries a check with the words the recording has, for a person to confirm.
-`protocol.json` is the record, `protocol.md` the same for reading. What a person then changes is in correct.py."""
+`protocol.json` is the record, `protocol.md` the same for reading. What a person then changes is in correct.py.
+
+The local model reads a long meeting a part of the transcript at a time (`write`): asked for an hour in one go, its
+answer runs to the limit, often writing one point over and over, and nothing comes of the minutes it took."""
 import difflib
 import json
 import re
 from datetime import date, datetime
 from pathlib import Path
 
-from . import ArgError, areas, atomic_write, knowledge, meeting, people, read_json, series
+from . import ArgError, Unfinished, areas, atomic_write, knowledge, meeting, people, read_json, series
 from .context import key
 
 FILE, TEXT, MARKS = "protocol.json", "protocol.md", "marks.json"
@@ -24,6 +27,9 @@ WEEKDAYS = ("måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "sön
 QUOTE = (3, 15)  # the words and letters a quote needs: a shorter one is in any meeting somewhere
 ALIKE = 0.8  # the share of a quote's letters a line must have, in the quote's order
 RUN = 5  # in runs of at least this many: shorter runs match by chance
+PART = 6000  # the letters of transcript the local model reads at a time: about seven minutes of talk
+LIMIT = 4096  # the tokens its answer to a part may take: thirty points and more
+LEAST = 8  # a part of this few lines is not halved again when its answer does not finish
 AMOUNT = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:[  .]\d{3})+|\d+)(?:,\d+)?\s*(?:kr|kronor|tkr|mkr|sek|tusen|miljoner|miljarder)\b", re.I)
 
 RULES = """Så här gör du:
@@ -46,12 +52,13 @@ Fälten i en punkt:
 - "open": true om något återstår att göra, besvara eller besluta efter mötet, annars false.
 - "time": tidsstämpeln på raden där det sägs.
 - "quote": fem till femton ord i följd, ordagrant ur den raden, så att stället går att hitta. Ändra inga ord i citatet.
+- Skriv varje sak en gång. Upprepa inte en punkt.
 
 Öppna punkter från tidigare möten:
 - När mötet talar om just den sak som en öppen punkt gäller skriver du en post i "carried" i stället för en ny punkt. "no" är punktens nummer. "text" är det som sägs om den på det här mötet, inte punktens gamla text. "open" är false om den är klar eller utgår, annars true. "due" är ett nytt datum om ett sägs.
 - En öppen punkt som inte nämns tar du inte med. Det som står i "carried" upprepas inte i "points".
 
-Svara med ett JSON-objekt och inget annat, i den här formen:
+Svara med ett JSON-objekt och inget annat, utan indrag och tomma rader, i den här formen:
 {"carried": [{"no": "<punktens nummer>", "text": "…", "role": null, "due": null, "open": true, "time": "<tid>", "quote": "…"}],
  "points": [{"heading": <rubrikens nummer>, "kind": "<typ>", "text": "…", "role": null, "due": null, "open": false, "time": "<tid>", "quote": "…"}]}
 """
@@ -202,7 +209,7 @@ def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict]
     under the headings its agenda took up (`skip`: those it left out)."""
     on = series.taken(s, list(skip), prior)
     ls, heads, known, dropped = lines(m), {h["no"]: h for h in on}, {key(r): r for r in roles(area)}, []
-    new = []
+    new, seen = [], set()
     for x in answer.get("points") or []:
         text = _text(x.get("text")) if isinstance(x, dict) else ""
         if not text:
@@ -216,6 +223,9 @@ def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict]
             dropped.append(_dropped("no-source", text, x))
             continue
         kind = x.get("kind") if x.get("kind") in KINDS else "note"
+        if (same := (h, kind, line["id"], key(text))) in seen:  # a model that says a thing twice has said it once
+            continue
+        seen.add(same)
         # A risk is not closed by the words that raise it. Only what stays open has someone to do it and a day.
         still = kind == "risk" or kind not in CLOSED and x.get("open") is not False
         role, checks = _role(x.get("role"), known) if still else (None, [])
@@ -229,7 +239,7 @@ def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict]
 
     by, raised = {p["no"]: p for p in prior}, {}
     for x in answer.get("carried") or []:
-        if not isinstance(x, dict) or x.get("no") in raised:
+        if not isinstance(x, dict):
             continue
         text = _text(x.get("text"))
         if x.get("no") not in by:
@@ -242,7 +252,8 @@ def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict]
             if x.get("open") is False or text and key(text) != key(by[x["no"]]["text"]):
                 dropped.append(_dropped("no-source", text, x) | {"no": x["no"]})
             continue
-        raised[x["no"]] = (x, text, line)
+        if x["no"] not in raised or line["at"] > raised[x["no"]][2]["at"]:  # taken up twice: what is said last stands
+            raised[x["no"]] = (x, text, line)
     carried = []
     for p in prior:
         base = {k: p.get(k) for k in ("no", "heading", "kind", "text", "role", "due")} | {"since": order(p["no"])[0]}
@@ -252,14 +263,17 @@ def build(m: dict, area: dict, s: dict, no: int, answer: dict, prior: list[dict]
             continue
         x, text, line = raised[p["no"]]
         role, checks = _role(x.get("role"), known)
-        # `follow` is what the meeting says about the point. A model that only repeats the point says nothing: the line itself is shown.
+        # `follow` is what the meeting says about the point. A model that only repeats the point says nothing: the line itself
+        # is shown, and the point stays open. Read in parts, each part is one more chance to tie it to a line about something else.
+        same = key(text) == key(p["text"])
         carried.append(base | {"role": role or p.get("role"), "due": _due(x.get("due")) or p.get("due"),
-                               "open": x.get("open") is not False, "raised": True,
-                               "follow": text if key(text) != key(p["text"]) else None, "said": line["text"], "at": line["at"],
+                               "open": same or x.get("open") is not False, "raised": True,
+                               "follow": None if same else text, "said": line["text"], "at": line["at"],
                                "line": line["id"], "quote": _text(x.get("quote")), "checks": checks + _checks(text, line)})
     return {"schema": SCHEMA, "series": s["id"], "name": s["name"], "no": no, "status": "draft", "model": model,
             "written_at": meeting.now(), "headings": [{k: v for k, v in h.items() if k != "aside"} for h in on], "attendees": attendees(m, area, ps),
-            "points": sorted(carried + new, key=lambda x: (x["heading"], order(x["no"]))), "dropped": dropped}
+            "points": sorted(carried + new, key=lambda x: (x["heading"], order(x["no"]))), "dropped": dropped} \
+        | ({"unread": unread} if (unread := [x for x in answer.get("unread") or [] if isinstance(x, (int, float))]) else {})
 
 
 def _sentence(t: str) -> str:
@@ -341,8 +355,12 @@ def schema(on: list[dict], area: dict, prior: list[dict]) -> dict:
             "required": ["carried", "points"], "additionalProperties": False}
 
 
-def request(d: Path, sid: str, no: int | None = None) -> dict:
-    """What a model is asked for the meeting's protocol, the local one or any other: {"no", "prompt", "schema"}."""
+END = "\nSvara nu med JSON-objektet.\n"
+
+
+def _frame(d: Path, sid: str, no: int | None = None) -> tuple:
+    """What a model is asked: the meeting's number, the prompt up to the transcript, the transcript's lines with the
+    time each starts, and the answer's schema."""
     d = Path(d).expanduser()
     m, area, s, n, prior, ps = prepare(d, sid, no)
     day = datetime.fromisoformat(m["recorded_at"])
@@ -364,8 +382,8 @@ def request(d: Path, sid: str, no: int | None = None) -> dict:
     body = []
     for x in lines(m):
         while pressed and pressed[0][0] <= x["at"]:
-            body.append(pressed.pop(0)[1])
-        body.append(f"[{meeting.clock(x['at'])}] {x['who']}: {x['text']}")
+            body.append((x["at"], pressed.pop(0)[1] + "\n"))
+        body.append((x["at"], f"[{meeting.clock(x['at'])}] {x['who']}: {x['text']}\n"))
     head = "\n".join([
         f"Du skriver protokollet för {s['name'].lower()} {n} i projektet {areas.name(area)}. "
         f"Mötet hölls {WEEKDAYS[day.weekday()]} {day:%Y-%m-%d}.", "",
@@ -374,8 +392,80 @@ def request(d: Path, sid: str, no: int | None = None) -> dict:
         "Roller i projektet: " + (", ".join(roles(area)) or "inga angivna"), "",
         "Närvarande:", *(who or ["- okänt"]), "",
         "Öppna punkter från tidigare möten:", *(still or ["- inga"]), "",
-        RULES, "Utskrift:", ""])
-    return {"no": n, "prompt": head + "\n".join(body) + "\n\nSvara nu med JSON-objektet.\n", "schema": schema(on, area, prior)}
+        RULES])
+    return n, head, body, schema(on, area, prior), heads, lines(m)
+
+
+def request(d: Path, sid: str, no: int | None = None) -> dict:
+    """What a model is asked for the meeting's protocol, the local one or any other: {"no", "prompt", "schema"}."""
+    n, head, body, sch, _, _ = _frame(d, sid, no)
+    return {"no": n, "prompt": head + "\nUtskrift:\n" + "".join(t for _, t in body) + END, "schema": sch}
+
+
+def _parts(body: list[tuple], size: int) -> list[list[tuple]]:
+    """The transcript's lines in consecutive runs of about `size` letters, as even as they go."""
+    total = sum(len(t) for _, t in body)
+    k, done, out = max(1, -(-total // size)), 0, [[]]
+    for x in body:
+        if out[-1] and done >= len(out) * total / k:
+            out.append([])
+        out[-1].append(x)
+        done += len(x[1])
+    return out
+
+
+def salvage(text: str) -> dict:
+    """The whole points in an answer that was cut off: {"points", "carried"}."""
+    out, dec, i = {"points": [], "carried": []}, json.JSONDecoder(), text.find("{") + 1
+    while (i := text.find("{", i)) >= 0:
+        try:
+            x, j = dec.raw_decode(text, i)
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        if isinstance(x, dict) and "quote" in x:
+            out["carried" if "no" in x else "points"].append(x)
+        i = j
+    return out
+
+
+def write(d: Path, sid: str, ask, no: int | None = None, progress=None) -> str:
+    """The local model's answer for the meeting, as `answer` takes it. `ask(prompt, schema, limit)` is the model
+    (models.py, `session`). A transcript over PART is read a part at a time, each told where the one before it ended,
+    and the answers are put together here. An answer that does not finish keeps its whole points, and the lines after
+    the last of them are read next; one with no point to go on from is read as two halves. A few lines that still do
+    not finish are left, and the protocol's `unread` has the time where they start, for a person to read them there.
+    `progress(fraction)` after each part."""
+    _, head, body, sch, heads, ls = _frame(d, sid, no)
+    todo, total = _parts(body, PART), max(1, sum(len(t) for _, t in body))
+    split, read_so_far, last = len(todo) > 1, 0, None
+    found = {"points": [], "carried": [], "unread": []}
+    while todo:
+        part = todo.pop(0)
+        where = "" if not split else "Mötet läses i delar. Det här är början av utskriften.\n" if not read_so_far else \
+            ("Mötet läses i delar. Det här är en del ur utskriften, inte början."
+             + (f" Delen före slutade under rubrik {last}. {heads[last]['name']}." if last in heads else "") + "\n")
+        try:
+            got = read(ask(head + "\n" + where + "Utskrift:\n" + "".join(t for _, t in part) + END, sch, LIMIT if split else None))
+        except Unfinished as e:
+            got, split = salvage(e.text), True
+            mine = [x for x in ls if part[0][0] <= x["at"] <= part[-1][0]]
+            hits = [hit["at"] for x in got["points"] + got["carried"] if (hit := locate(mine, x.get("time"), x.get("quote")))]
+            rest = [x for x in part if x[0] > max(hits)] if hits else part
+            if len(rest) < len(part):  # it got somewhere: on from the last thing it wrote down
+                todo[:0], part = [rest] if rest else [], part[:len(part) - len(rest)]
+            elif len(part) > LEAST:
+                todo[:0] = [part[:len(part) // 2], part[len(part) // 2:]]
+                continue
+            else:
+                found["unread"].append(part[0][0])
+        for k in ("points", "carried"):
+            found[k] += [x for x in got.get(k) or [] if isinstance(x, dict)]
+        last = next((x["heading"] for x in reversed(got.get("points") or []) if isinstance(x, dict) and x.get("heading") in heads), last)
+        read_so_far += sum(len(t) for _, t in part)
+        if progress:
+            progress(min(1.0, read_so_far / total))
+    return json.dumps(found, ensure_ascii=False) + "\n"
 
 
 def read(text: str) -> dict:
