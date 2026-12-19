@@ -56,6 +56,8 @@ export type Protocol = {
   attendees: { name: string; role?: string; person?: string; added?: string }[]
   points: Point[]
   dropped: Dropped[]
+  /** Where in the recording (seconds) the model did not get through a stretch of the transcript: a person reads it there. */
+  unread?: number[]
   /** Points a person took out, kept to put back. */
   removed?: Point[]
 }

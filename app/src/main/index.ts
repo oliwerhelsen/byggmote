@@ -207,7 +207,8 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
       }
       // The language model first starts, which takes a while on its own, then writes: the window shows each.
       const write = (dir: string): Promise<void> =>
-        protocol([dir, '--series', job.seriesId, ...(again?.discard ? ['--discard'] : [])], (step) => tell({ step: step === 'load' ? 'llm' : 'protocol', state: 'start' }))
+        protocol([dir, '--series', job.seriesId, ...(again?.discard ? ['--discard'] : [])], (step, fraction) =>
+          tell(fraction === undefined ? { step: step === 'load' ? 'llm' : 'protocol', state: 'start' } : { step: 'protocol', state: 'progress', fraction }))
       busy(true)
       try {
         if (mine && again?.what === 'protocol') {

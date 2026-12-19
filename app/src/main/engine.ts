@@ -136,9 +136,10 @@ export function stream(args: string[], on: (e: Record<string, unknown>) => void)
   return { done, stop: () => child.kill() }
 }
 
-/** `byggmote protocol --events`: `load` while the language model starts and `write` while it writes, to `on`. The
- * engine's own `{"error"}` is the message when it fails. */
-export function protocol(args: string[], on: (step: string) => void): Promise<void> {
+/** `byggmote protocol --events`: `load` while the language model starts and `write` while it writes, to `on`, with how
+ * far into the transcript it has read once it says (a long meeting is read in parts). The engine's own `{"error"}` is
+ * the message when it fails. */
+export function protocol(args: string[], on: (step: string, fraction?: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const { child, last } = start(['protocol', ...args, '--events'])
     let out = '', done = false
@@ -146,10 +147,10 @@ export function protocol(args: string[], on: (step: string) => void): Promise<vo
       out += d
       // An event is one line; an error is the engine's usual JSON over several, and stays in `out` until the end.
       for (let i = out.indexOf('\n'); i >= 0 && out.startsWith('{"event"'); i = out.indexOf('\n')) {
-        const e = JSON.parse(out.slice(0, i)) as { event: string; step?: string }
+        const e = JSON.parse(out.slice(0, i)) as { event: string; step?: string; fraction?: number }
         out = out.slice(i + 1)
         if (e.event === 'done') done = true
-        else if (e.step) on(e.step)
+        else if (e.step) on(e.step, e.event === 'progress' ? e.fraction : undefined)
       }
     })
     child.on('error', (e) => reject(new EngineError(`the engine did not start: ${e.message}`)))

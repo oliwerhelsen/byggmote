@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from byggmote import ArgError, protocol, series
+from byggmote import ArgError, Unfinished, models, protocol, series
 
 SAID = [
     (0, "Maria Lindqvist", "Välkomna till byggmöte tre för kvarteret Eken."),
@@ -139,8 +139,8 @@ def test_a_follow_up_that_only_repeats_the_point_shows_the_line_instead(project,
     sid = project[1]
     write(held("Byggmöte 3", SAID), sid, [point(kind="todo", text="Underlag skickas.")], no=3)
     d = held("Byggmöte 4", SAID)
-    p = write(d, sid, carried=[{"no": "3.4.1", "text": "Underlag skickas.", "time": "21:05", "quote": "Jag skickar underlaget för mängdregleringen"}])
-    assert (p["points"][0]["raised"], p["points"][0]["follow"]) == (True, None)
+    p = write(d, sid, carried=[{"no": "3.4.1", "text": "Underlag skickas.", "open": False, "time": "21:05", "quote": "Jag skickar underlaget för mängdregleringen"}])
+    assert (p["points"][0]["raised"], p["points"][0]["follow"], p["points"][0]["open"]) == (True, None, True)  # nothing said, nothing closed
     assert "  - På mötet sägs: ”Jag skickar underlaget för mängdregleringen av schakt senast fredag.” [21:05]\n" in (d / protocol.TEXT).read_text(encoding="utf-8")
 
 
@@ -258,3 +258,90 @@ def test_a_heading_set_aside_with_a_point_still_open_under_it_stays_on_the_agend
                         "open": True, "at": None, "line": None, "quote": None, "checks": []})
     (d / protocol.FILE).write_text(json.dumps(p), encoding="utf-8")
     assert [h["no"] for h in series.agenda(aid, sid)["headings"] if h["open"]] == [9]
+
+
+LONG = [(i * 30, ("Maria Lindqvist", "Jonas Bergström")[i % 2], f"Punkt nummer {i} på dagordningen gäller leveransen av fönster till plan {i}.") for i in range(40)]
+
+
+def asked(answers):
+    """A model for `protocol.write`: gives `answers` in turn (an exception is raised), and keeps what it was asked."""
+    seen, left = [], list(answers)
+
+    def ask(prompt, schema=None, limit=None):
+        seen.append((prompt, limit))
+        a = left.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return json.dumps(a)
+    return ask, seen
+
+
+def test_a_short_meeting_is_asked_in_one_go_with_the_prompt_any_model_gets(project, held):
+    d = held("Byggmöte 3", SAID)
+    ask, seen = asked([{"points": [point()], "carried": []}])
+    got = json.loads(protocol.write(d, project[1], ask))
+    assert seen == [(protocol.request(d, project[1])["prompt"], None)]
+    assert got["points"] == [point()] and not got["unread"]
+
+
+def test_a_long_meeting_is_read_a_part_at_a_time_and_says_how_far(project, held, monkeypatch):
+    monkeypatch.setattr(protocol, "PART", 1000)
+    d = held("Byggmöte 3", LONG)
+    quote = lambda i: point(heading=3, time=f"{i // 2:02d}:{i % 2 * 30:02d}", quote=f"Punkt nummer {i} på dagordningen gäller leveransen")
+    ask, seen = asked([{"points": [quote(n)], "carried": []} for n in (1, 12, 23, 34)])
+    far = []
+    protocol.answer(d, project[1], protocol.write(d, project[1], ask, progress=far.append))
+    assert len(seen) == 4 and all(limit == protocol.LIMIT for _, limit in seen)
+    said = [[line for line in p.splitlines() if line.startswith("[")] for p, _ in seen]
+    assert sum(said, []) == [f"[{t // 60:02d}:{t % 60:02d}] {who}: {text}" for t, who, text in LONG]  # every line, once, in order
+    assert "Det här är början av utskriften." in seen[0][0]
+    assert "inte början. Delen före slutade under rubrik 3. Tidplan." in seen[1][0]
+    assert far == sorted(far) and far[-1] == 1 and len(far) == 4
+    assert [x["line"] for x in protocol.load(d)["points"]] == [2, 13, 24, 35]
+
+
+def test_an_answer_that_does_not_finish_keeps_its_points_and_the_rest_is_read_next(project, held):
+    d = held("Byggmöte 3", LONG)
+    one = json.dumps(point(heading=3, time="02:30", quote="Punkt nummer 5 på dagordningen gäller leveransen"), ensure_ascii=False)
+    ask, seen = asked([Unfinished('{"carried": [], "points": [' + one + ', {"heading": 3, "ki'), {"points": [], "carried": []}])
+    got = json.loads(protocol.write(d, project[1], ask))
+    assert [limit for _, limit in seen] == [None, protocol.LIMIT]
+    assert "[02:30]" not in seen[1][0] and "[03:00]" in seen[1][0] and "[19:30]" in seen[1][0]  # on from the line after the point
+    assert len(got["points"]) == 1 and not got["unread"]
+
+
+def test_an_answer_cut_off_before_its_first_point_is_read_as_two_halves(project, held):
+    d = held("Byggmöte 3", LONG)
+    ask, seen = asked([Unfinished('{"points": ['), {"points": [], "carried": []}, {"points": [], "carried": []}])
+    got = json.loads(protocol.write(d, project[1], ask))
+    assert [limit for _, limit in seen] == [None, protocol.LIMIT, protocol.LIMIT]
+    assert "[09:30]" in seen[1][0] and "[10:00]" not in seen[1][0] and "[10:00]" in seen[2][0]
+    assert not got["points"] and not got["unread"]
+
+
+def test_a_few_lines_that_never_finish_keep_their_whole_points_and_are_marked_unread(project, held):
+    d = held("Byggmöte 3", SAID)
+    one = json.dumps(point(), ensure_ascii=False)
+    ask, _ = asked([Unfinished('{"carried": [], "points": [' + one + ", " + one + ', {"heading": 4, "kind": "dec'), Unfinished("{")])
+    done = protocol.answer(d, project[1], protocol.write(d, project[1], ask))
+    p = protocol.load(d)
+    assert done["points"] == 1 and p["unread"] == [1265]  # the same point twice is one point; the last line was never read
+
+
+def test_an_open_point_taken_up_twice_is_as_the_meeting_left_it(project, held):
+    sid = project[1]
+    write(held("Byggmöte 3", SAID), sid, [point(kind="todo", text="Underlag skickas.", role="Platschef")], no=3)
+    d = held("Byggmöte 4", SAID)
+    write(d, sid, carried=[
+        {"no": "3.4.1", "text": "Underlaget skickas på fredag.", "open": False, "time": "21:05", "quote": "Jag skickar underlaget för mängdregleringen av schakt"},
+        {"no": "3.4.1", "text": "Mängdregleringen tas upp.", "open": True, "time": "14:20", "quote": "Då går vi till ekonomin och mängdregleringen"}])
+    x = next(x for x in protocol.load(d)["points"] if x["no"] == "3.4.1")
+    assert (x["follow"], x["open"]) == ("Underlaget skickas på fredag.", False)
+
+
+def test_a_model_going_round_in_circles_is_seen():
+    one = '{"heading": 4, "kind": "deviation", "text": "Vill byta föreskriven produkt i stommen på plan fyra mot en likvärdig.", "quote": "Vi vill byta den föreskrivna produkten i stommen på plan fyra mot en likvärdig, eftersom leveranstiden är åtta veckor."}, '
+    other = one.replace("stommen på plan fyra", "fasaden mot gården").replace("deviation", "question")
+    assert models.circling(one * 3)
+    assert not models.circling(one + other + one.replace("åtta", "sex").replace("Vill byta", "Entreprenören vill byta"))
+    assert not models.circling(one[:100])

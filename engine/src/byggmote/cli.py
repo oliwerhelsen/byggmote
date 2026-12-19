@@ -66,21 +66,25 @@ def protocol(a) -> int:
         raise ArgError("no local language model here: --prompt gives the prompt, --answer takes another model's answer")
     if not downloaded(e):
         raise ValueError(f"model not downloaded: {e['id']}")
-    req = pr.request(d, a.series, a.no)
+    pr.request(d, a.series, a.no)  # a meeting with no transcript or series is said before the model is loaded
     if not a.discard and (had := pr.corrections(pr.load(d) or {})):  # before the model has worked a minute for nothing
         raise ArgError(f"the protocol has {had} corrections by a person: --discard writes over them")
     out = sys.stdout
 
-    def step(name: str):  # with --events, where the model is: `load` until it can start, then `write`
+    def tell(event: dict):
         if a.events:
-            out.write(json.dumps({"event": "step", "step": name}) + "\n")
+            out.write(json.dumps(event) + "\n")
             out.flush()
+
+    def step(name: str):  # with --events, where the model is: `load` until it can start, then `write`
+        tell({"event": "step", "step": name})
     try:
         with on_stop(), contextlib.redirect_stdout(sys.stderr):  # model libraries print
             step("load")
             m = adapter(e)
             m.load()
-            text = m.summarize(req["prompt"], req["schema"], lambda: step("write"))
+            with m.session(lambda: step("write")) as ask:  # a long meeting is read in parts: how far, after each
+                text = pr.write(d, a.series, ask, a.no, lambda f: tell({"event": "progress", "step": "write", "fraction": round(f, 3)}))
     except Stopped:
         return 1
     done = pr.answer(d, a.series, text, a.no, e["id"], a.discard)

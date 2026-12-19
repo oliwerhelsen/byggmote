@@ -130,3 +130,22 @@ def test_a_server_that_does_not_start_is_an_error_not_a_wait(tmp_path):
 def test_the_apps_own_server_comes_first(monkeypatch, tmp_path):
     monkeypatch.setenv("BYGGMOTE_LLAMA_SERVER", str(tmp_path / "llama-server"))
     assert models.llama_server() == tmp_path / "llama-server"
+
+
+def test_several_prompts_go_to_one_server_each_with_its_own_limit(llama):
+    x, said = llama
+    ready = []
+    with x.session(lambda: ready.append(1)) as ask:
+        ask("Hej", limit=4096)
+        ask("Hej igen")
+    start, first, second = said()
+    assert ready == [1] and not _alive(start["pid"])
+    assert (first["body"]["max_tokens"], second["body"]["max_tokens"]) == (4096, x.MAX_OUT)
+
+
+def test_an_answer_cut_short_keeps_what_it_got_to(llama, monkeypatch):
+    x, _ = llama
+    monkeypatch.setenv("FAKE_FINISH", "length")
+    with pytest.raises(models.Unfinished) as e:
+        x.summarize("Hej")
+    assert e.value.text.startswith("```json")
