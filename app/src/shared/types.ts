@@ -131,7 +131,8 @@ export type Again = { dir: string; what: 'transcript' | 'protocol'; discard?: bo
 /** A recording on its way to a protocol, or with `again` a meeting already there (then `file` is empty). With no
  * `seriesId` no protocol is written. `agenda`: the one the recording window showed, which the protocol is written against. */
 export type Job = { projectId: string; seriesId: string; file: string; title: string; marks?: Marks; again?: Again; agenda?: AgendaPlan }
-export type Done = { dir: string; protocolError: string | null }
+/** `unnamed`: the transcript is there and the protocol waits, since a speaker has no name yet. */
+export type Done = { dir: string; protocolError: string | null; unnamed?: boolean }
 
 /** Where a job is: the engine's own step names while it transcribes, then `llm` while the language model starts and `protocol` while it writes. */
 export type Progress = { step: string; state: 'start' | 'progress' | 'done'; fraction?: number }

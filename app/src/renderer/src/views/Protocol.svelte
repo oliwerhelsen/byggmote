@@ -11,9 +11,10 @@
   import type { About, Go } from '../lib/view'
 
   // `about`: what the window's toolbar says of the meeting. `state`: what the application menu can do with it now.
-  // `busy`: the meeting is being worked on as a job (App.svelte), which `watch` shows.
-  let { project, dir, problem: handed, connected, busy, watch, go, refresh, about, state: tell }: {
-    project: Project; dir: string; problem: string; connected: boolean; busy: '' | 'transcript' | 'protocol'; watch: () => void; go: Go; refresh: () => Promise<void>
+  // `busy`: the meeting is being worked on as a job (App.svelte), which `watch` shows. `naming`: the meeting comes
+  // straight from its recording with the protocol waiting for the speakers' names.
+  let { project, dir, problem: handed, naming, connected, busy, watch, go, refresh, about, state: tell }: {
+    project: Project; dir: string; problem: string; naming: boolean; connected: boolean; busy: '' | 'transcript' | 'protocol'; watch: () => void; go: Go; refresh: () => Promise<void>
     about: (a: About) => void
     state: (s: DocState) => void
   } = $props()
@@ -113,6 +114,8 @@
   // a failure is quiet and the last known state stays; only the person's own ask says what went wrong.
   void load().then(() => {
     if (!m?.protocol) tab = 'transcript'
+    // Straight from the recording, with a speaker nobody has named: who it is is asked before the protocol is written.
+    if (naming && !m?.protocol && unnamed.length) void tick().then(() => speakers?.show())
     if (connected && m?.stommen?.sent_at) void look(true)
   })
 
@@ -378,6 +381,7 @@
     stale = Boolean(p)
     if ('name' in who) await refresh() // a new person is in the project now
     await load()
+    if (m && !p && series && !unnamed.length) write() // the names were what the protocol waited for
   }
 
   const WHEN = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeStyle: 'short' })
@@ -756,7 +760,16 @@
                 <section class="empty">
                   <h2>Mötet har inget protokoll än</h2>
                   <p class="meta">Utskriften finns till höger. Protokollet skrivs från den, av en språkmodell på den här datorn.</p>
-                  {#if series}
+                  {#if series && unnamed.length}
+                    <p class="meta">
+                      <strong>{unnamed.length === 1 ? 'En talare har inget namn.' : `${unnamed.length} talare har inget namn.`}</strong>
+                      Sätt namn först, så står rätt personer som närvarande och protokollet behöver inte skrivas om.
+                    </p>
+                    <div class="first">
+                      <button class="btn primary" disabled={Boolean(busy)} onclick={() => speakers?.show()}>Sätt namn på talare</button>
+                      <button class="btn" disabled={Boolean(busy)} onclick={() => write()}>Skriv protokollet utan namn</button>
+                    </div>
+                  {:else if series}
                     <button class="btn primary" disabled={Boolean(busy)} onclick={() => write()}>Skriv protokollet</button>
                   {:else}
                     <p class="meta">Projektet behöver en mötesserie först. Den startas från Översikt.</p>
@@ -1034,7 +1047,7 @@
       <div class="said" use:status>{@render standingNow()}</div>
     {/if}
 
-    <Speakers bind:this={speakers} {project} {unnamed} lines={m.lines} speakers={m.speakers} {listen} {name} />
+    <Speakers bind:this={speakers} {project} {unnamed} lines={m.lines} speakers={m.speakers} {listen} {name} skip={!p && series && !busy ? () => write() : undefined} />
     <MailDialog bind:this={mailer} {project} {dir} meeting={m} {refresh} />
   {/if}
 </div>
@@ -1188,6 +1201,7 @@
     .colstrip .prow { padding: 0 22px; }
     .prow { grid-template-columns: 42px 52px minmax(0, 1fr) 46px 76px 80px; column-gap: 6px; }
   }
+  .first { display: flex; flex-wrap: wrap; gap: 8px; }
   .after { margin-top: 22px; padding-top: 10px; border-top: 1px solid var(--rule); }
   .after h3, .after summary { font: 600 12px/1.4 var(--font-body); color: var(--ink-700); cursor: default; }
   .after > p { margin-top: 4px; }
