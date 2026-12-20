@@ -5,7 +5,7 @@ export type View =
   | { name: 'points' }
   | { name: 'agenda'; series: SeriesRef }
   | { name: 'working'; job: Job }
-  | { name: 'protocol'; dir: string; problem?: string }
+  | { name: 'protocol'; dir: string; problem?: string; naming?: boolean }
   | { name: 'overview' }
 
 export type Go = (to: View) => void

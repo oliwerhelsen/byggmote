@@ -233,6 +233,13 @@ function handlers(tell: (p: Progress) => void, tellModels: (e: ModelEvent) => vo
         try {
           // recorded with the agenda: the meeting is the series' next, written against the agenda its window showed
           if (!mine && job.agenda) await call(['series', 'take', projectId(job.projectId), seriesKey(job.seriesId), dir], agendaPlan(job.agenda))
+          // A new recording with a speaker nobody has named: the person is asked who it is first. The protocol says who
+          // was there and in what Roll, and written before the names it is minutes of the model's work to do again. A
+          // meeting transcribed again has a protocol from its old transcript, which must not stay: it is written at once.
+          if (!mine) {
+            const { speakers } = await call<{ speakers: { name: string; person: string | null }[] }>(['meeting', dir])
+            if (speakers.some((s) => !s.person && /^Talare \d+$/.test(s.name))) return { dir, protocolError: null, unnamed: true }
+          }
           await write(dir)
           return { dir, protocolError: null }
         } catch (e) {

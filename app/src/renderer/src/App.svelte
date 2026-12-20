@@ -178,7 +178,7 @@
           runs = runs.filter((r) => r.id !== run.id)
           stale++
           // Whoever is watching the job is taken to its protocol; anyone else finds the meeting in the sidebar.
-          if (view.name === 'working' && shown === run.id && project?.id === run.job.projectId) view = { name: 'protocol', dir: done.dir, problem: done.protocolError ?? undefined }
+          if (view.name === 'working' && shown === run.id && project?.id === run.job.projectId) view = { name: 'protocol', dir: done.dir, problem: done.protocolError ?? undefined, naming: done.unnamed }
         } catch (e) {
           run.problem = failure(e)
         }
@@ -572,7 +572,7 @@
           {:else if view.name === 'protocol'}
             {#key view.dir}
               {@const dir = view.dir}
-              <Protocol bind:this={protocol} {project} {dir} problem={view.problem ?? ''} connected={Boolean(stommen?.connected)} busy={busy(dir)}
+              <Protocol bind:this={protocol} {project} {dir} problem={view.problem ?? ''} naming={Boolean(view.naming)} connected={Boolean(stommen?.connected)} busy={busy(dir)}
                 watch={() => { const r = runs.find((x) => x.job.again?.dir === dir && !x.problem); if (r) (shown = r.id), (view = { name: 'working', job: r.job }) }} {go} refresh={load}
                 about={(a) => (meeting = a)} state={(s) => (doc = s)} />
             {/key}

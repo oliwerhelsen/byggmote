@@ -16,8 +16,10 @@
     speakers: Speaker[]
     listen: (at: number, line: number) => void
     name: (speaker: string, who: { person: string } | { name: string }) => Promise<void>
+    /** The meeting has no protocol yet and it is written once the names are set: this writes it without them. */
+    skip?: () => void
   }
-  let { project, unnamed, lines, speakers, listen, name }: Props = $props()
+  let { project, unnamed, lines, speakers, listen, name, skip }: Props = $props()
 
   const SHOWN = 8 // names before "N till": a Projekt from Stommen can have many Kontakter
 
@@ -84,6 +86,7 @@
   <p class="muted lead">
     {unnamed.length === 1 ? 'En talare har inget namn.' : `${unnamed.length} talare har inget namn.`}
     Lyssna på en rad och skriv vem det är, eller välj ett namn. Namnen styr vilka som står som närvarande, och med vilken Roll.
+    {#if skip}Protokollet skrivs när alla har fått namn.{/if}
   </p>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
   <ul>
@@ -150,7 +153,10 @@
       </li>
     {/each}
   </ul>
-  <div class="foot"><button class="btn" onclick={() => dialog?.close()}>Klar</button></div>
+  <div class="foot">
+    {#if skip}<button class="btn" onclick={() => { dialog?.close(); skip() }}>Skriv protokollet utan namn</button>{/if}
+    <button class="btn" onclick={() => dialog?.close()}>{skip ? 'Senare' : 'Klar'}</button>
+  </div>
 </dialog>
 
 <style>
@@ -169,7 +175,7 @@
   .chip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--sunken); font: 500 11px var(--font-mono); color: var(--ink-700); }
   :global(:root[data-platform='win']) .chip { border-radius: 4px; }
   .quote { font-size: var(--ui-small); color: var(--ink-500); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .foot { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line); }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
   .said { display: flex; align-items: center; gap: 10px; }
   .name { position: relative; display: block; max-width: 360px; }
   .name .field { width: 100%; padding-right: 36px; }
